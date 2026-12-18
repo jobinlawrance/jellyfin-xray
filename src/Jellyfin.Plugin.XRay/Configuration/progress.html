@@ -14,11 +14,13 @@
       <progress id="XRayBar" max="1" aria-label="Current step"></progress>
       <p id="XRayDetail"></p>
       <p id="XRayCount"></p>
+      <p id="XRayRun"></p>
       <button is="emby-button" type="button" id="XRayToggle" class="raised block emby-button"><span></span></button>
       <p><a is="emby-linkbutton" class="button-link emby-button" href="#/configurationpage?name=X-Ray">Settings</a></p>
       <div id="XRayNextSection"><h2>Up next</h2><ul id="XRayNext"></ul></div>
-      <div id="XRayResultsSection"><h2>Done</h2>
-        <table><thead><tr><th>Title</th><th>Result</th><th>Took</th><th>Finished</th></tr></thead><tbody id="XRayResults"></tbody></table>
+      <div id="XRayResultsSection"><h2>Titles with X-Ray</h2>
+        <table><thead><tr><th>Title</th><th>X-Ray</th><th>Made</th></tr></thead><tbody id="XRayResults"></tbody></table>
+        <p id="XRayMore"></p>
       </div>
     </div>
   </div>
@@ -29,7 +31,10 @@
       var button = find('XRayToggle');
       var task = null;
       var timer = 0;
-      var outcomes = { Finished: 'Analysed', Skipped: 'Skipped: the cast has no photos', Failed: 'Failed: see the Jellyfin log' };
+      var titles = null;
+      var titlesKey = '';
+      var maxRows = 200;
+      var problems = { Skipped: 'Skipped: the cast has no photos', Failed: 'Failed: see the Jellyfin log' };
 
       function megabytes(bytes) { return Math.round(bytes / 1e6) + ' MB'; }
 
@@ -49,9 +54,9 @@
           case 'LoadingModels': return ['Getting face recognition ready', '', null];
           default:
             if (!run.Title) return ['Moving to the next title', '', null];
-            return ['Analysing ' + run.Title,
+            return [(run.Stage === 'Previewing' ? 'Quick look at ' : 'Analysing ') + run.Title,
               Math.floor(run.TitleProgress * 100) + '%. ' +
-              (run.Stage === 'FindingCuts' ? 'Step 1 of 2: finding where shots change' : 'Step 2 of 2: recognising faces') +
+              (run.Stage === 'Previewing' ? 'Step 1 of 2: a rough result from the preview images Jellyfin already has' : 'Step 2 of 2: recognising faces in the video') +
               ', using the ' + (run.UsesGpu ? 'GPU' : 'CPU') + '. Running for ' + time((Date.now() - Date.parse(run.TitleStartedUtc)) / 1000) + '.',
               run.TitleProgress];
         }
@@ -76,10 +81,7 @@
         if (now[2] === null) bar.removeAttribute('value'); else bar.value = now[2];
 
         var done = run.Finished + run.Skipped + run.Failed;
-        var count = run.Total ? done + ' of ' + run.Total + ' titles done' : idle && task.LastExecutionResult ? 'There was nothing new to analyse.' : '';
-        if (run.Skipped) count += ', ' + run.Skipped + ' skipped';
-        if (run.Failed) count += ', ' + run.Failed + ' failed';
-        find('XRayCount').textContent = count;
+        find('XRayRun').textContent = idle || !run.Total ? '' : 'This step: ' + done + ' of ' + run.Total + ' done.';
         button.querySelector('span').textContent = idle ? 'Analyse now' : 'Stop';
         button.disabled = task.State === 'Cancelling';
 
@@ -89,16 +91,48 @@
           item.textContent = title;
           return item;
         }));
-        find('XRayResultsSection').hidden = !run.Results.length;
-        find('XRayResults').replaceChildren.apply(find('XRayResults'), run.Results.map(function (result) {
-          var row = document.createElement('tr');
-          [result.Title, outcomes[result.Outcome], time(result.Seconds), new Date(result.EndedUtc).toLocaleTimeString()].forEach(function (text) {
+        showTitles(run);
+      }
+
+      // What is saved, so it is the same after a restart. Only problems come from the current run.
+      function showTitles(run) {
+        if (!titles) return;
+        var count = function (state) { return titles.filter(function (t) { return t.State === state; }).length; };
+        var full = count('Analysed');
+        var quick = count('Preview');
+        find('XRayCount').textContent = !titles.length ? 'No titles yet. Choose libraries in the settings.'
+          : full + ' of ' + titles.length + ' titles analysed' + (quick ? ', and ' + quick + ' more with a rough result for now.' : '.');
+
+        var problem = {};
+        run.Results.forEach(function (result) { if (problems[result.Outcome]) problem[result.Id] = problems[result.Outcome]; });
+        var rows = titles.map(function (t) {
+          var text = [problem[t.Id], t.State === 'Analysed' ? 'Full' : t.State === 'Preview' ? 'Rough, full one to come' : '',
+            t.Started && t.Id !== run.TitleId ? 'Partly analysed, will carry on' : ''].filter(Boolean).join('. ');
+          return { title: t.Title, text: text, made: t.AnalysedUtc };
+        }).filter(function (row) { return row.text; });
+        rows.sort(function (a, b) { return Date.parse(b.made || 0) - Date.parse(a.made || 0); });
+
+        find('XRayResultsSection').hidden = !rows.length;
+        find('XRayMore').textContent = rows.length > maxRows ? 'And ' + (rows.length - maxRows) + ' more.' : '';
+        find('XRayResults').replaceChildren.apply(find('XRayResults'), rows.slice(0, maxRows).map(function (row) {
+          var line = document.createElement('tr');
+          [row.title, row.text, row.made ? new Date(row.made).toLocaleString() : ''].forEach(function (text) {
             var cell = document.createElement('td');
             cell.textContent = text;
-            row.append(cell);
+            line.append(cell);
           });
-          return row;
+          return line;
         }));
+      }
+
+      // Reads the whole library, so only when something has changed.
+      function loadTitles(run) {
+        var key = [task.State, run.Stage, run.Finished, run.Skipped, run.Failed].join();
+        if (titles && key === titlesKey) return null;
+        return ApiClient.getJSON(ApiClient.getUrl('XRay/Titles')).then(function (found) {
+          titles = found;
+          titlesKey = key;
+        });
       }
 
       function refresh() {
@@ -106,6 +140,7 @@
         return Promise.all([ApiClient.getScheduledTasks(), ApiClient.getJSON(ApiClient.getUrl('XRay/Status'))]).then(function (results) {
           task = results[0].find(function (t) { return t.Key === 'XRayAnalysis'; });
           show(results[1]);
+          return Promise.resolve(loadTitles(results[1])).then(function () { showTitles(results[1]); });
         }).catch(function () {
           find('XRayNow').textContent = 'Could not read the progress. Trying again';
         }).then(function () {
@@ -123,7 +158,7 @@
           .then(refresh);
       });
       page.addEventListener('pagehide', function () { clearTimeout(timer); });
-      page.addEventListener('pageshow', refresh);
+      page.addEventListener('pageshow', function () { titlesKey = ''; refresh(); });
     })();
   </script>
 </div>

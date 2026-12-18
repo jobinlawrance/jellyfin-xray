@@ -2,7 +2,7 @@ using SkiaSharp;
 
 namespace XRay.Core.Imaging;
 
-/// <summary>Loads still images (cast headshots) into the pipeline's frame format.</summary>
+/// <summary>Loads still images (cast headshots and thumbnails) into the pipeline's frame format.</summary>
 public static class ImageLoader
 {
     /// <summary>Decodes an image file, shrinking it so its longest side is at most <paramref name="maxSide"/>.</summary>
@@ -28,13 +28,37 @@ public static class ImageLoader
             return null;
         }
 
-        var rgba = bitmap.GetPixelSpan();
-        var rgb = new byte[info.Width * info.Height * 3];
-        for (var y = 0; y < info.Height; y++)
+        return ToFrame(bitmap);
+    }
+
+    internal static SKBitmap? Open(string path) => SKBitmap.Decode(path);
+
+    /// <summary>Cuts out part of an image and enlarges it.</summary>
+    internal static RgbFrame Crop(SKBitmap source, int left, int top, int width, int height, int enlargement)
+    {
+        using var target = new SKBitmap(new SKImageInfo(width * enlargement, height * enlargement, SKColorType.Rgba8888, SKAlphaType.Opaque));
+        using var image = SKImage.FromBitmap(source);
+        using (var canvas = new SKCanvas(target))
         {
-            var row = rgba.Slice(y * bitmap.RowBytes, info.Width * 4);
-            var target = y * info.Width * 3;
-            for (var x = 0; x < info.Width; x++)
+            canvas.DrawImage(
+                image,
+                SKRect.Create(left, top, width, height),
+                SKRect.Create(target.Width, target.Height),
+                new SKSamplingOptions(SKCubicResampler.Mitchell));
+        }
+
+        return ToFrame(target);
+    }
+
+    private static RgbFrame ToFrame(SKBitmap bitmap)
+    {
+        var rgba = bitmap.GetPixelSpan();
+        var rgb = new byte[bitmap.Width * bitmap.Height * 3];
+        for (var y = 0; y < bitmap.Height; y++)
+        {
+            var row = rgba.Slice(y * bitmap.RowBytes, bitmap.Width * 4);
+            var target = y * bitmap.Width * 3;
+            for (var x = 0; x < bitmap.Width; x++)
             {
                 rgb[target++] = row[x * 4];
                 rgb[target++] = row[(x * 4) + 1];
@@ -42,6 +66,6 @@ public static class ImageLoader
             }
         }
 
-        return new RgbFrame(info.Width, info.Height, rgb);
+        return new RgbFrame(bitmap.Width, bitmap.Height, rgb);
     }
 }

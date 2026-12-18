@@ -28,14 +28,8 @@ internal static class TestData
     public static DetectedFace Face(float[] embedding, float left = 0, float quality = 20)
         => new(new FaceBox(left, 0, left + 100, 100), 0.9f, embedding, quality);
 
-    public static SamplePoint Point(int index, int shot) => new(index, index, shot, new TimeRange(index, index + 1));
-
-    public static FaceTrack Track(float[] embedding, int index, float quality = 20)
-    {
-        var track = new FaceTrack();
-        track.Add(new FaceSighting(Point(index, index), Face(embedding, quality: quality)));
-        return track;
-    }
+    public static FaceSighting Sighting(float[] embedding, int index, float quality = 20)
+        => new(new SamplePoint(index, index, new TimeRange(index, index + 1)), Face(embedding, quality: quality));
 
     private static double Gaussian(Random random)
         => Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(2 * Math.PI * random.NextDouble());

@@ -98,7 +98,7 @@ public class LabellingTests
     }
 
     private static FaceCluster Cluster(float[] identity, params int[] frames)
-        => new(frames.Select(f => TestData.Track(identity, f)).ToList());
+        => new(frames.Select(f => TestData.Sighting(identity, f)).ToList());
 
     private static List<CastReference> Cast(IEnumerable<float[]> people)
         => people.Select((p, i) => new CastReference(i, [p])).ToList();

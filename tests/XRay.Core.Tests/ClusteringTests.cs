@@ -6,21 +6,21 @@ namespace XRay.Core.Tests;
 public class ClusteringTests
 {
     [Fact]
-    public void Clusterer_RecoversIdentitiesFromNoisyTracks()
+    public void Clusterer_RecoversIdentitiesFromNoisySightings()
     {
         var random = new Random(1);
         var people = Enumerable.Range(0, 12).Select(_ => TestData.Identity(random)).ToList();
-        var owner = new Dictionary<FaceTrack, int>();
+        var owner = new Dictionary<FaceSighting, int>();
         for (var i = 0; i < 300; i++)
         {
-            owner.Add(TestData.Track(TestData.View(people[i % 12], random), i), i % 12);
+            owner.Add(TestData.Sighting(TestData.View(people[i % 12], random), i), i % 12);
         }
 
-        var clusters = new TrackClusterer().Cluster([.. owner.Keys]);
+        var clusters = new FaceClusterer().Cluster([.. owner.Keys]);
 
         Assert.Equal(12, clusters.Count);
-        Assert.All(clusters, cluster => Assert.Single(cluster.Tracks.Select(t => owner[t]).Distinct()));
-        Assert.Equal(300, clusters.Sum(c => c.Tracks.Count));
+        Assert.All(clusters, cluster => Assert.Single(cluster.Sightings.Select(t => owner[t]).Distinct()));
+        Assert.Equal(300, clusters.Sum(c => c.Sightings.Count));
     }
 
     [Fact]
@@ -28,13 +28,13 @@ public class ClusteringTests
     {
         var random = new Random(7);
         var people = Enumerable.Range(0, 6).Select(_ => TestData.Identity(random)).ToList();
-        var tracks = Enumerable.Range(0, 60)
-            .Select(i => TestData.Track(TestData.View(people[random.Next(6)], random, 1.3f), i, random.Next(10, 25)))
+        var sightings = Enumerable.Range(0, 60)
+            .Select(i => TestData.Sighting(TestData.View(people[random.Next(6)], random, 1.3f), i, random.Next(10, 25)))
             .ToList();
 
-        var actual = new TrackClusterer().Cluster(tracks).Select(c => Key(c.Tracks, tracks)).Order();
+        var actual = new FaceClusterer().Cluster(sightings).Select(c => Key(c.Sightings, sightings)).Order();
 
-        Assert.Equal(BruteForce(tracks, 0.35f).Select(c => Key(c, tracks)).Order(), actual);
+        Assert.Equal(BruteForce(sightings, 0.35f).Select(c => Key(c, sightings)).Order(), actual);
     }
 
     [Fact]
@@ -43,44 +43,18 @@ public class ClusteringTests
         // Twins: identical vectors, but on screen together in frame 5, and one appears alone in frame 9.
         var random = new Random(2);
         var identity = TestData.Identity(random);
-        var left = TestData.Track(identity, 5);
-        var right = TestData.Track(identity, 5);
-        var alone = TestData.Track(identity, 9);
+        var left = TestData.Sighting(identity, 5);
+        var right = TestData.Sighting(identity, 5, quality: 19);
+        var alone = TestData.Sighting(identity, 9);
 
-        var clusters = new TrackClusterer().Cluster([left, right, alone]);
+        var clusters = new FaceClusterer().Cluster([left, right, alone]);
 
         Assert.Equal(2, clusters.Count);
-        Assert.DoesNotContain(clusters, c => c.Tracks.Contains(left) && c.Tracks.Contains(right));
+        Assert.DoesNotContain(clusters, c => c.Sightings.Contains(left) && c.Sightings.Contains(right));
     }
 
     [Fact]
-    public void Clusterer_AcceptsNoTracks() => Assert.Empty(new TrackClusterer().Cluster([]));
-
-    [Fact]
-    public void Tracker_FollowsPeopleWhoSwapPlaces()
-    {
-        var random = new Random(3);
-        var (a, b) = (TestData.Identity(random), TestData.Identity(random));
-        var tracker = new FaceTracker();
-        tracker.Add(TestData.Point(0, 0), [TestData.Face(a, 0), TestData.Face(b, 500)]);
-        tracker.Add(TestData.Point(1, 0), [TestData.Face(b, 0), TestData.Face(a, 500)]);
-
-        var tracks = tracker.Complete();
-
-        Assert.Equal(2, tracks.Count);
-        Assert.All(tracks, t => Assert.Equal(t.Sightings[0].Face.Embedding, t.Sightings[1].Face.Embedding));
-    }
-
-    [Fact]
-    public void Tracker_StartsAfreshInEachShot()
-    {
-        var identity = TestData.Identity(new Random(4));
-        var tracker = new FaceTracker();
-        tracker.Add(TestData.Point(0, 0), [TestData.Face(identity)]);
-        tracker.Add(TestData.Point(1, 1), [TestData.Face(identity)]);
-
-        Assert.Equal(2, tracker.Complete().Count);
-    }
+    public void Clusterer_AcceptsNothing() => Assert.Empty(new FaceClusterer().Cluster([]));
 
     [Fact]
     public void Suppression_KeepsBestOfOverlappingBoxes()
@@ -92,12 +66,12 @@ public class ClusteringTests
         Assert.Equal([0.9f, 0.7f], kept.Select(k => k.Score));
     }
 
-    private static string Key(IEnumerable<FaceTrack> cluster, List<FaceTrack> all)
+    private static string Key(IEnumerable<FaceSighting> cluster, List<FaceSighting> all)
         => string.Join(',', cluster.Select(t => all.IndexOf(t)).Order());
 
-    private static List<List<FaceTrack>> BruteForce(List<FaceTrack> tracks, float threshold)
+    private static List<List<FaceSighting>> BruteForce(List<FaceSighting> sightings, float threshold)
     {
-        var clusters = tracks.Select(t => new List<FaceTrack> { t }).ToList();
+        var clusters = sightings.Select(t => new List<FaceSighting> { t }).ToList();
         while (true)
         {
             var (best, left, right) = (threshold, -1, -1);
@@ -110,8 +84,8 @@ public class ClusteringTests
                     {
                         foreach (var b in clusters[j])
                         {
-                            var w = a.Best.Face.Quality * b.Best.Face.Quality;
-                            total += w * VectorMath.Dot(a.Embedding, b.Embedding);
+                            var w = a.Face.Quality * b.Face.Quality;
+                            total += w * VectorMath.Dot(a.Face.Embedding, b.Face.Embedding);
                             weight += w;
                         }
                     }

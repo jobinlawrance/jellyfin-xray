@@ -9,7 +9,9 @@ public enum AnalysisStage
     FindingTitles,
     Downloading,
     LoadingModels,
-    FindingCuts,
+
+    /// <summary>Making rough results from trickplay images.</summary>
+    Previewing,
     RecognisingFaces
 }
 
@@ -23,7 +25,7 @@ public enum TitleOutcome
 }
 
 /// <param name="Seconds">How long it took.</param>
-public sealed record TitleResult(string Title, TitleOutcome Outcome, double Seconds, DateTime EndedUtc);
+public sealed record TitleResult(Guid Id, string Title, TitleOutcome Outcome, double Seconds, DateTime EndedUtc);
 
 /// <summary>What the analysis is doing now, and what the current or last run has done.</summary>
 public sealed record AnalysisSnapshot
@@ -34,6 +36,8 @@ public sealed record AnalysisSnapshot
 
     public bool UsesGpu { get; init; }
 
+    public Guid TitleId { get; init; }
+
     public string? Title { get; init; }
 
     /// <summary>How far through the current title, from 0 to 1.</summary>
@@ -41,7 +45,7 @@ public sealed record AnalysisSnapshot
 
     public DateTime? TitleStartedUtc { get; init; }
 
-    /// <summary>Titles in this run.</summary>
+    /// <summary>Titles in this pass.</summary>
     public int Total { get; init; }
 
     public int Finished { get; init; }
@@ -63,7 +67,7 @@ public class AnalysisStatus
     private const int MaxNext = 5;
     private const int MaxResults = 50;
     private readonly Lock _lock = new();
-    private IReadOnlyList<string> _titles = [];
+    private IReadOnlyList<(Guid Id, string Name)> _titles = [];
     private AnalysisSnapshot _current = new();
 
     public AnalysisSnapshot Current
@@ -79,10 +83,13 @@ public class AnalysisStatus
 
     public void BeginRun() => Update(_ => new AnalysisSnapshot { Stage = AnalysisStage.FindingTitles });
 
-    public void SetTitles(IReadOnlyList<string> titles) => Update(s =>
+    public void BeginLoading() => Update(s => s with { Stage = AnalysisStage.LoadingModels });
+
+    /// <summary>Starts on a list of titles, of which some may already have had another kind of pass.</summary>
+    public void BeginPass(AnalysisStage stage, IReadOnlyList<(Guid Id, string Name)> titles) => Update(_ =>
     {
         _titles = titles;
-        return s with { Total = titles.Count, Next = titles.Take(MaxNext).ToList(), Stage = AnalysisStage.LoadingModels };
+        return new AnalysisSnapshot { Stage = stage, Total = titles.Count, Next = titles.Take(MaxNext).Select(t => t.Name).ToList() };
     });
 
     public void ReportDownload(DownloadProgress download) => Update(s => s with
@@ -95,25 +102,24 @@ public class AnalysisStatus
 
     public void BeginTitle(int index, bool usesGpu) => Update(s => s with
     {
-        Stage = AnalysisStage.FindingCuts,
         Download = null,
         UsesGpu = usesGpu,
-        Title = _titles[index],
+        TitleId = _titles[index].Id,
+        Title = _titles[index].Name,
         TitleProgress = 0,
         TitleStartedUtc = DateTime.UtcNow,
-        Next = _titles.Skip(index + 1).Take(MaxNext).ToList()
+        Next = _titles.Skip(index + 1).Take(MaxNext).Select(t => t.Name).ToList()
     });
 
     public void ReportTitle(double progress) => Update(s => s.Title is null ? s : s with
     {
-        TitleProgress = progress,
-        Stage = progress < XRayPipeline.ShotShare ? AnalysisStage.FindingCuts : AnalysisStage.RecognisingFaces
+        TitleProgress = progress
     });
 
     public void EndTitle(TitleOutcome outcome) => Update(s =>
     {
         var now = DateTime.UtcNow;
-        var result = new TitleResult(s.Title!, outcome, (now - s.TitleStartedUtc!.Value).TotalSeconds, now);
+        var result = new TitleResult(s.TitleId, s.Title!, outcome, (now - s.TitleStartedUtc!.Value).TotalSeconds, now);
         return s with
         {
             Title = null,

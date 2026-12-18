@@ -15,7 +15,9 @@ Needs Jellyfin 12.4 or 10.11.11 on 64-bit Intel/AMD Linux.
    install **X-Ray**. Jellyfin 12 lists plugins you have not installed under **Available**.
 3. Restart Jellyfin, open **Dashboard > Plugins > X-Ray** and choose the libraries to analyse.
 4. Click **Save and analyse now**, or wait: analysis also runs at 2:00 every night.
-   The **X-Ray** entry in the dashboard's side menu shows what it is doing.
+   The **X-Ray** entry in the dashboard's side menu shows what it is doing and which titles are done.
+
+Turning on **trickplay** for a library in Jellyfin gives its titles a rough X-Ray much sooner.
 
 To build it yourself instead, run `./package.sh` (needs the .NET 9 and .NET 10 SDKs, Node.js and Python 3) and copy the
 `X-Ray_<version>` folder for your server from `dist/` into Jellyfin's `plugins` folder.
@@ -43,11 +45,15 @@ Needs the .NET 9 and .NET 10 SDKs and ffmpeg 7 or newer.
 
 ## How it works
 
-1. ffmpeg's `scdet` filter splits the title into shots.
-2. A frame is sampled about every two seconds within each shot, with at least one per shot.
+1. If Jellyfin has trickplay images for a title (the pictures shown while scrubbing), they give a rough result in under
+   a minute. Every title gets this first, and viewers see it until the full result replaces it.
+2. The full analysis reads the video once, looking at a frame every two to four seconds. It decodes only keyframes where
+   the file has enough of them. A film takes about four minutes on an Intel UHD 730, and slows down while anyone is
+   watching something. If Jellyfin restarts, it carries on from where it was.
 3. SCRFD finds faces and ArcFace turns each into an identity vector.
-4. Faces are followed through each shot, then grouped across the title. Two faces in one frame are never grouped.
-5. Shots that look alike and sit close together are joined into scenes. Everyone seen in a scene is listed for all of it.
+4. Faces are grouped across the title. Two faces in one frame are never grouped.
+5. Frames that look alike and sit close together are joined into scenes. People are listed from when they appear until
+   about 15 seconds after they leave.
 6. Groups are matched to this title's cast only. Side profiles that match no portrait can borrow a name from a group
    they clearly resemble. Anyone else stays unidentified.
 

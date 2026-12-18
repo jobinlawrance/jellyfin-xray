@@ -6,6 +6,9 @@ namespace XRay.Core.Faces;
 /// <summary>ArcFace identity vectors (InsightFace <c>w600k_r50</c>).</summary>
 public sealed class ArcFaceEmbedder : IDisposable
 {
+    /// <summary>Length of an identity vector.</summary>
+    public const int VectorLength = 512;
+
     private const int CropValues = 3 * FaceAligner.Size * FaceAligner.Size;
     private const int MaxBatch = 8;
 

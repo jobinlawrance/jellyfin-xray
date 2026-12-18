@@ -18,6 +18,9 @@ public sealed record XRayDocument
 
     public int Version { get; init; } = CurrentVersion;
 
+    /// <summary>True for a rough result made from thumbnails, to show until the video itself has been analysed.</summary>
+    public bool Preview { get; init; }
+
     public required DateTimeOffset GeneratedAt { get; init; }
 
     public required double Duration { get; init; }
@@ -53,7 +56,7 @@ public sealed record XRayPerson(int Id, string Name, string? Role, string? TmdbI
 /// <param name="Id">Stable within the document.</param>
 /// <param name="PersonId">The matching <see cref="XRayPerson.Id"/>, or null if unidentified.</param>
 /// <param name="Similarity">Cosine similarity to the best portrait, or to the named cluster it resembles.</param>
-/// <param name="Thumbnails">Where to crop pictures of this person: clearest first, each from a different shot.</param>
+/// <param name="Thumbnails">Where to crop pictures of this person: clearest first, each from a different moment.</param>
 /// <param name="Appearances">When they are on screen.</param>
 public sealed record XRayCluster(
     int Id,
@@ -65,3 +68,7 @@ public sealed record XRayCluster(
 
 /// <summary>A face position; coordinates are fractions of the frame, so they hold at any resolution.</summary>
 public sealed record XRayThumbnail(double Time, double Left, double Top, double Width, double Height);
+
+
+/// <summary>The start of an <see cref="XRayDocument"/>, for when the rest is not needed.</summary>
+public sealed record XRaySummary(int Version, bool Preview, DateTimeOffset GeneratedAt, MediaFingerprint Media);

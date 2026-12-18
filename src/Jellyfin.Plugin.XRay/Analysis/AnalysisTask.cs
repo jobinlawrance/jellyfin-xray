@@ -1,16 +1,15 @@
-using System.Globalization;
 using Jellyfin.Plugin.XRay.Configuration;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Net;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Entities;
-using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
 using XRay.Core;
 using XRay.Core.Faces;
 using XRay.Core.Media;
+using XRay.Core.Models;
 
 namespace Jellyfin.Plugin.XRay.Analysis;
 
@@ -18,6 +17,7 @@ namespace Jellyfin.Plugin.XRay.Analysis;
 public class AnalysisTask(
     AnalysisQueue queue,
     CastFinder castFinder,
+    TrickplayFinder trickplayFinder,
     ResultStore store,
     PlaybackThrottle throttle,
     AnalysisStatus status,
@@ -26,6 +26,9 @@ public class AnalysisTask(
     IHttpClientFactory httpClientFactory,
     ILogger<AnalysisTask> logger) : IScheduledTask
 {
+    // Time a quick result takes compared with a full one, for the progress bar.
+    private const double PreviewCost = 0.15;
+
     public string Name => "Analyse titles for X-Ray";
 
     public string Key => "XRayAnalysis";
@@ -52,54 +55,84 @@ public class AnalysisTask(
         }
     }
 
-    private static string Describe(BaseItem item)
-        => item is Episode episode
-            ? string.Create(CultureInfo.InvariantCulture, $"{episode.SeriesName} S{episode.ParentIndexNumber:00}E{episode.IndexNumber:00}")
-            : item.Name;
-
     private async Task RunAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         var settings = Plugin.Settings;
         var titles = new List<BaseItem>();
+        var previews = new List<(BaseItem Item, ThumbnailSheets Thumbnails)>();
         foreach (var item in queue.Titles(settings.LibraryIds))
         {
-            if (await store.LoadAsync(item, cancellationToken).ConfigureAwait(false) is null)
+            var result = await store.SummarizeAsync(item, cancellationToken).ConfigureAwait(false);
+            if (result is { Preview: false })
             {
-                titles.Add(item);
+                continue;
+            }
+
+            titles.Add(item);
+            if (result is null && await trickplayFinder.FindAsync(item).ConfigureAwait(false) is { } thumbnails)
+            {
+                previews.Add((item, thumbnails));
             }
         }
 
-        logger.LogInformation("{Count} titles to analyse", titles.Count);
+        store.DeleteProgressExcept(titles);
+        logger.LogInformation("{Count} titles to analyse, {Previews} of them with trickplay images for a quick result first", titles.Count, previews.Count);
         if (titles.Count == 0)
         {
             return;
         }
 
-        status.SetTitles(titles.Select(Describe).ToList());
+        status.BeginLoading();
         var renderNode = settings.UseGpu ? FindRenderNode() : null;
         using var analyzer = await CreateAnalyzerAsync(settings, renderNode, cancellationToken).ConfigureAwait(false);
         var ffmpeg = new FfmpegOptions { FfmpegPath = encoder.EncoderPath, FfprobePath = encoder.ProbePath, VaapiDevice = renderNode };
         var pipeline = new XRayPipeline(analyzer, ffmpeg, logger, throttle);
-        for (var i = 0; i < titles.Count; i++)
-        {
-            var done = i;
-            status.BeginTitle(i, analyzer.UsesGpu);
-            var outcome = await AnalyzeAsync(
-                pipeline,
-                titles[i],
-                new Progress<double>(value =>
-                {
-                    status.ReportTitle(value);
-                    progress.Report(100 * (done + value) / titles.Count);
-                }),
-                cancellationToken).ConfigureAwait(false);
-            status.EndTitle(outcome);
-        }
 
-        progress.Report(100);
+        // Everything gets a quick result before anything gets a full one, so X-Ray appears early.
+        var previewShare = previews.Count * PreviewCost / ((previews.Count * PreviewCost) + titles.Count);
+        await RunPassAsync(
+            AnalysisStage.Previewing,
+            previews.Select(p => p.Item).ToList(),
+            (i, request, report) => pipeline.PreviewAsync(request, previews[i].Thumbnails, report, cancellationToken),
+            analyzer,
+            value => progress.Report(100 * previewShare * value),
+            cancellationToken).ConfigureAwait(false);
+        await RunPassAsync(
+            AnalysisStage.RecognisingFaces,
+            titles,
+            (_, request, report) => pipeline.AnalyzeAsync(request, report, cancellationToken),
+            analyzer,
+            value => progress.Report(100 * (previewShare + ((1 - previewShare) * value))),
+            cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<TitleOutcome> AnalyzeAsync(XRayPipeline pipeline, BaseItem item, IProgress<double> progress, CancellationToken cancellationToken)
+    private async Task RunPassAsync(
+        AnalysisStage stage,
+        IReadOnlyList<BaseItem> titles,
+        Func<int, AnalysisRequest, IProgress<double>, Task<XRayDocument>> analyze,
+        IFaceAnalyzer analyzer,
+        Action<double> report,
+        CancellationToken cancellationToken)
+    {
+        status.BeginPass(stage, titles.Select(t => (t.Id, LibraryOverview.Describe(t))).ToList());
+        for (var i = 0; i < titles.Count; i++)
+        {
+            var index = i;
+            status.BeginTitle(index, analyzer.UsesGpu);
+            var outcome = await AnalyzeAsync(
+                titles[index],
+                request => analyze(index, request, new InlineProgress(value =>
+                {
+                    status.ReportTitle(value);
+                    report((index + value) / titles.Count);
+                })),
+                cancellationToken).ConfigureAwait(false);
+            status.EndTitle(outcome);
+            report((index + 1.0) / titles.Count);
+        }
+    }
+
+    private async Task<TitleOutcome> AnalyzeAsync(BaseItem item, Func<AnalysisRequest, Task<XRayDocument>> analyze, CancellationToken cancellationToken)
     {
         try
         {
@@ -110,7 +143,7 @@ public class AnalysisTask(
                 return TitleOutcome.Skipped;
             }
 
-            var document = await pipeline.AnalyzeAsync(new AnalysisRequest(item.Path, cast, []), progress, cancellationToken).ConfigureAwait(false);
+            var document = await analyze(new AnalysisRequest(item.Path, cast, [], store.ProgressPath(item))).ConfigureAwait(false);
             await store.SaveAsync(item, document, cancellationToken).ConfigureAwait(false);
             return TitleOutcome.Finished;
         }
@@ -166,5 +199,11 @@ public class AnalysisTask(
     private sealed class DownloadReporter(AnalysisStatus status) : IProgress<DownloadProgress>
     {
         public void Report(DownloadProgress value) => status.ReportDownload(value);
+    }
+
+    /// <summary>Unlike <see cref="Progress{T}"/>, reports on the calling thread and so in order.</summary>
+    private sealed class InlineProgress(Action<double> report) : IProgress<double>
+    {
+        public void Report(double value) => report(value);
     }
 }

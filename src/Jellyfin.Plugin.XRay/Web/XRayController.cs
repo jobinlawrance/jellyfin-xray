@@ -20,7 +20,7 @@ public sealed record XRayResponse(IReadOnlyList<PersonResponse> People, IReadOnl
 
 [ApiController]
 [Route("XRay")]
-public class XRayController(ILibraryManager libraryManager, ResultStore store, AnalysisStatus status) : ControllerBase
+public class XRayController(ILibraryManager libraryManager, ResultStore store, AnalysisStatus status, LibraryOverview overview) : ControllerBase
 {
     /// <summary>Who is in each scene of a title.</summary>
     [HttpGet("Items/{itemId}")]
@@ -47,6 +47,13 @@ public class XRayController(ILibraryManager libraryManager, ResultStore store, A
     [Authorize(Policy = Policies.RequiresElevation)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<AnalysisSnapshot> GetStatus() => status.Current;
+
+    /// <summary>Which titles have X-Ray data. Admins only, since it names titles.</summary>
+    [HttpGet("Titles")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<TitleOverview>>> GetTitles(CancellationToken cancellationToken)
+        => Ok(await overview.GetAsync(cancellationToken).ConfigureAwait(false));
 
     /// <summary>The overlay script. Public, like the rest of the web client: it holds no data.</summary>
     [HttpGet("client.js")]

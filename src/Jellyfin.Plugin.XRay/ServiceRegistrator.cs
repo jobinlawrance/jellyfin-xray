@@ -14,6 +14,8 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<ResultStore>();
         serviceCollection.AddSingleton<AnalysisStatus>();
         serviceCollection.AddSingleton<CastFinder>();
+        serviceCollection.AddSingleton<TrickplayFinder>();
+        serviceCollection.AddSingleton<LibraryOverview>();
         serviceCollection.AddSingleton<AnalysisQueue>();
         serviceCollection.AddSingleton<PlaybackThrottle>();
         serviceCollection.AddHostedService<OverlayInjector>();

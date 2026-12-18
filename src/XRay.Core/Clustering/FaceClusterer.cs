@@ -10,14 +10,14 @@ namespace XRay.Core.Clustering;
 /// brings the result closer to a third than the nearer of the pair was; forbidding conflicting merges keeps
 /// that property.
 /// </remarks>
-public sealed class TrackClusterer
+public sealed class FaceClusterer
 {
     /// <summary>Mean similarity below which clusters stay apart.</summary>
     public float MinSimilarity { get; init; } = 0.35f;
 
-    public IReadOnlyList<FaceCluster> Cluster(IReadOnlyList<FaceTrack> tracks)
+    public IReadOnlyList<FaceCluster> Cluster(IReadOnlyList<FaceSighting> sightings)
     {
-        var active = tracks.Select(track => new Node(track)).ToList();
+        var active = sightings.Select(sighting => new Node(sighting)).ToList();
         LinkConflicts(active);
 
         var results = new List<FaceCluster>();
@@ -36,7 +36,7 @@ public sealed class TrackClusterer
             if (nearest is null || similarity < MinSimilarity)
             {
                 // Nothing will ever come closer, so this cluster is finished.
-                results.Add(new FaceCluster(current.Tracks));
+                results.Add(new FaceCluster(current.Sightings));
                 active.Remove(current);
                 current.Detach();
                 chain.RemoveAt(chain.Count - 1);
@@ -82,9 +82,7 @@ public sealed class TrackClusterer
     /// <summary>Two faces in the same frame are different people.</summary>
     private static void LinkConflicts(List<Node> nodes)
     {
-        var byFrame = nodes
-            .SelectMany(node => node.Tracks[0].Sightings.Select(s => (s.Point.GridIndex, Node: node)))
-            .GroupBy(item => item.GridIndex, item => item.Node);
+        var byFrame = nodes.GroupBy(node => node.Sightings[0].Point.Index);
         foreach (var frame in byFrame)
         {
             var together = frame.ToList();
@@ -100,24 +98,24 @@ public sealed class TrackClusterer
         private readonly float[] _sum;
         private readonly float _weight;
 
-        public Node(FaceTrack track)
+        public Node(FaceSighting sighting)
         {
-            Tracks = [track];
+            Sightings = [sighting];
 
             // Clear faces say more about identity than blurred ones.
-            _weight = track.Best.Face.Quality;
-            _sum = new float[track.Embedding.Length];
-            VectorMath.AddScaled(_sum, track.Embedding, _weight);
+            _weight = sighting.Face.Quality;
+            _sum = new float[sighting.Face.Embedding.Length];
+            VectorMath.AddScaled(_sum, sighting.Face.Embedding, _weight);
         }
 
-        private Node(List<FaceTrack> tracks, float[] sum, float weight)
+        private Node(List<FaceSighting> sightings, float[] sum, float weight)
         {
-            Tracks = tracks;
+            Sightings = sightings;
             _sum = sum;
             _weight = weight;
         }
 
-        public List<FaceTrack> Tracks { get; }
+        public List<FaceSighting> Sightings { get; }
 
         public HashSet<Node> Conflicts { get; } = [];
 
@@ -125,7 +123,7 @@ public sealed class TrackClusterer
         {
             var sum = (float[])left._sum.Clone();
             VectorMath.AddScaled(sum, right._sum, 1);
-            var merged = new Node([.. left.Tracks, .. right.Tracks], sum, left._weight + right._weight);
+            var merged = new Node([.. left.Sightings, .. right.Sightings], sum, left._weight + right._weight);
             merged.Conflicts.UnionWith(left.Conflicts);
             merged.Conflicts.UnionWith(right.Conflicts);
             left.Detach();

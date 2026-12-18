@@ -6,15 +6,18 @@ using Microsoft.Extensions.Logging;
 using XRay.Cli;
 using XRay.Core;
 using XRay.Core.Faces;
+using XRay.Core.Imaging;
 using XRay.Core.Media;
 using XRay.Core.Models;
 
 // Development tool: runs the pipeline on one file without a Jellyfin server.
 var useGpu = !args.Contains("--cpu");
 args = args.Where(arg => arg != "--cpu").ToArray();
+var trickplay = args.FirstOrDefault(arg => arg.StartsWith("--trickplay=", StringComparison.Ordinal))?["--trickplay=".Length..];
+args = args.Where(arg => !arg.StartsWith("--trickplay=", StringComparison.Ordinal)).ToArray();
 if (args.Length < 3)
 {
-    Console.Error.WriteLine("Usage: xray <video> <portraits-folder> <models-folder> [output-folder] [--cpu]");
+    Console.Error.WriteLine("Usage: xray <video> <portraits-folder> <models-folder> [output-folder] [--cpu] [--trickplay=<folder of 320 px, 10x10, 10 s sheets>]");
     Console.Error.WriteLine("Uses an Intel GPU on Linux when there is one; --cpu turns that off.");
     Console.Error.WriteLine("Portraits are named after the person. Prefix with a number for billing order: \"01 Cary Grant.jpg\".");
     return 2;
@@ -42,7 +45,10 @@ using var analyzer = (renderNode is null ? null : OnnxFaceAnalyzer.TryCreateOnGp
     ?? new OnnxFaceAnalyzer(models, Environment.ProcessorCount);
 var pipeline = new XRayPipeline(analyzer, new FfmpegOptions { VaapiDevice = renderNode }, logger);
 var started = Stopwatch.GetTimestamp();
-var document = await pipeline.AnalyzeAsync(new AnalysisRequest(args[0], cast, []), null, cancellation.Token);
+var request = new AnalysisRequest(args[0], cast, [], args.Length > 3 ? Path.Combine(args[3], "progress.bin") : null);
+var document = trickplay is null
+    ? await pipeline.AnalyzeAsync(request, null, cancellation.Token)
+    : await pipeline.PreviewAsync(request, ReadTrickplay(trickplay), null, cancellation.Token);
 
 logger.LogInformation("Analysed in {Seconds:F1} s", Stopwatch.GetElapsedTime(started).TotalSeconds);
 
@@ -65,6 +71,14 @@ if (args.Length > 3)
 }
 
 return 0;
+
+static ThumbnailSheets ReadTrickplay(string folder)
+{
+    const int Width = 320;
+    const int Side = 10;
+    var files = Directory.GetFiles(folder, "*.jpg").OrderBy(path => int.Parse(Path.GetFileNameWithoutExtension(path), CultureInfo.InvariantCulture)).ToList();
+    return new ThumbnailSheets(files, Width, ImageLoader.Load(files[0], int.MaxValue)!.Height / Side, Side, Side, files.Count * Side * Side, 10);
+}
 
 internal sealed class ConsoleLogger : ILogger
 {

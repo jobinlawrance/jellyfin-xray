@@ -1,23 +1,33 @@
+using XRay.Core.Faces;
 using XRay.Core.Media;
 
 namespace XRay.Core.Clustering;
 
-/// <summary>Every track believed to show one person.</summary>
+/// <summary>One face in one analysed frame.</summary>
+public sealed record FaceSighting(SamplePoint Point, DetectedFace Face);
+
+/// <summary>Every sighting believed to show one person.</summary>
 public sealed class FaceCluster
 {
     private readonly HashSet<int> _frames;
 
-    public FaceCluster(IReadOnlyList<FaceTrack> tracks)
+    public FaceCluster(IReadOnlyList<FaceSighting> sightings)
     {
-        Tracks = tracks;
-        var sightings = tracks.SelectMany(t => t.Sightings).ToList();
-        _frames = sightings.Select(s => s.Point.GridIndex).ToHashSet();
-        Embedding = FaceTrack.Average(sightings.Select(s => (s.Face.Embedding, s.Face.Quality)));
+        Sightings = sightings;
+        _frames = sightings.Select(s => s.Point.Index).ToHashSet();
+        Embedding = new float[sightings[0].Face.Embedding.Length];
+        foreach (var sighting in sightings)
+        {
+            // Clear faces say more about identity than blurred ones.
+            VectorMath.AddScaled(Embedding, sighting.Face.Embedding, sighting.Face.Quality);
+        }
+
+        VectorMath.Normalize(Embedding);
         Appearances = TimeRange.Merge(sightings.Select(s => s.Point.Covers), 1e-6);
         ScreenTime = Appearances.Sum(a => a.Duration);
     }
 
-    public IReadOnlyList<FaceTrack> Tracks { get; }
+    public IReadOnlyList<FaceSighting> Sightings { get; }
 
     /// <summary>Unit-length average identity.</summary>
     public float[] Embedding { get; }
@@ -26,9 +36,6 @@ public sealed class FaceCluster
     public IReadOnlyList<TimeRange> Appearances { get; }
 
     public double ScreenTime { get; }
-
-    /// <summary>The clearest sighting of each track, best first.</summary>
-    public IEnumerable<FaceSighting> BestSightings => Tracks.Select(t => t.Best).OrderByDescending(s => s.Face.Quality);
 
     /// <summary>True if both were seen in one frame, so they cannot be the same person.</summary>
     public bool SharesFrameWith(FaceCluster other) => _frames.Overlaps(other._frames);

@@ -15,7 +15,15 @@ public sealed record CastMember(string Name, string? Role, string? TmdbId, strin
 /// <param name="MediaPath">The video file.</param>
 /// <param name="Cast">This title's cast in billing order, including an episode's guest stars.</param>
 /// <param name="Skip">Ranges to ignore, such as intros and recaps.</param>
-public sealed record AnalysisRequest(string MediaPath, IReadOnlyList<CastMember> Cast, IReadOnlyList<TimeRange> Skip);
+/// <param name="ProgressPath">
+/// Where to note what has been seen so far, so a stopped analysis carries on from there, or null to always start
+/// afresh. The caller deletes it once the result is saved.
+/// </param>
+public sealed record AnalysisRequest(
+    string MediaPath,
+    IReadOnlyList<CastMember> Cast,
+    IReadOnlyList<TimeRange> Skip,
+    string? ProgressPath = null);
 
 /// <summary>Lets the host slow the pipeline down while the server is busy.</summary>
 public interface IWorkThrottle
@@ -27,9 +35,13 @@ public interface IWorkThrottle
 /// <summary>Works out who is on screen, and when, for one title.</summary>
 public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, ILogger logger, IWorkThrottle? throttle = null)
 {
-    /// <summary>The part of the reported progress spent finding shots, before any faces are looked at.</summary>
-    public const double ShotShare = 0.25;
     private const int MaxThumbnails = 10;
+
+    // Pictures of a person are taken at least this many seconds apart, so they differ.
+    private const double ThumbnailSpacing = 10;
+
+    // How far either side of a frame its faces are assumed to stay, in seconds.
+    private const double MaxReach = 5;
 
     /// <summary>Width frames are scaled to. Wider keeps smaller faces but costs memory.</summary>
     public int FrameWidth { get; init; } = 1280;
@@ -37,58 +49,84 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
     /// <summary>Faces whose raw vector is shorter than this are too unclear to identify anyone.</summary>
     public float MinFaceQuality { get; init; } = 10;
 
+    /// <summary>Watches the video, looking at a frame every few seconds.</summary>
     public async Task<XRayDocument> AnalyzeAsync(
         AnalysisRequest request,
         IProgress<double>? progress,
         CancellationToken cancellationToken)
     {
-        var fingerprint = MediaFingerprint.Of(request.MediaPath);
+        var started = Stopwatch.GetTimestamp();
+        var media = MediaFingerprint.Of(request.MediaPath);
         var references = await EmbedCastAsync(request.Cast, cancellationToken).ConfigureAwait(false);
         var video = await VideoInfo.ProbeAsync(ffmpeg, request.MediaPath, cancellationToken).ConfigureAwait(false);
-
         var (width, height) = video.FitWidth(FrameWidth);
-        IReadOnlyList<FaceTrack> tracks;
-        IReadOnlyList<TimeRange> scenes;
+
+        using var log = WatchLog.Open(request.ProgressPath, media);
+        if (log.Frames.Count > 0)
+        {
+            logger.LogInformation("{Path}: carrying on from {Time:F0} s", request.MediaPath, log.Frames[^1].Time);
+        }
+
         try
         {
-            (tracks, scenes) = await WatchAsync(ffmpeg, request, video.Duration, width, height, progress, cancellationToken).ConfigureAwait(false);
+            await WatchAsync(ffmpeg, request, log, video.Duration, width, height, progress, cancellationToken).ConfigureAwait(false);
         }
         catch (InvalidDataException ex) when (ffmpeg.VaapiDevice is not null)
         {
             // Not every GPU decodes every codec, and rotated video needs a software filter.
-            logger.LogWarning("{Path}: GPU decoding failed, starting again on the CPU. {Error}", request.MediaPath, ex.Message);
-            (tracks, scenes) = await WatchAsync(ffmpeg with { VaapiDevice = null }, request, video.Duration, width, height, progress, cancellationToken)
+            logger.LogWarning("{Path}: GPU decoding failed, carrying on with the CPU. {Error}", request.MediaPath, ex.Message);
+            await WatchAsync(ffmpeg with { VaapiDevice = null }, request, log, video.Duration, width, height, progress, cancellationToken)
                 .ConfigureAwait(false);
         }
 
-        var clusters = new TrackClusterer().Cluster(tracks);
-        var labels = new CastLabeller().Label(clusters, references);
         logger.LogInformation(
-            "{Path}: {Tracks} face tracks in {Clusters} clusters, {Named} of them named",
+            "{Path}: {Frames} frames watched in {Seconds:F1} s",
             request.MediaPath,
-            tracks.Count,
-            clusters.Count,
-            labels.Count(l => l is not null));
+            log.Frames.Count,
+            Stopwatch.GetElapsedTime(started).TotalSeconds);
+        progress?.Report(1);
+        return Conclude(request, media, video.Duration, log.Frames, references, width, height);
+    }
+
+    /// <summary>Makes a rough result from small pictures that already exist, without reading the video.</summary>
+    public async Task<XRayDocument> PreviewAsync(
+        AnalysisRequest request,
+        ThumbnailSheets thumbnails,
+        IProgress<double>? progress,
+        CancellationToken cancellationToken)
+    {
+        var media = MediaFingerprint.Of(request.MediaPath);
+        var references = await EmbedCastAsync(request.Cast, cancellationToken).ConfigureAwait(false);
+        var video = await VideoInfo.ProbeAsync(ffmpeg, request.MediaPath, cancellationToken).ConfigureAwait(false);
+        using var log = WatchLog.Open(null, media);
+        var (width, height) = (0, 0);
+        foreach (var frame in thumbnails.Read().TakeWhile(frame => frame.Time < video.Duration))
+        {
+            (width, height) = (frame.Width, frame.Height);
+            await LookAsync(frame, request.Skip, log, cancellationToken).ConfigureAwait(false);
+            progress?.Report(Math.Min(1, frame.Time / video.Duration));
+        }
 
         progress?.Report(1);
-        return new XRayDocument
-        {
-            GeneratedAt = DateTimeOffset.UtcNow,
-            Duration = video.Duration,
-            Media = fingerprint,
-            People = request.Cast.Select((p, i) => new XRayPerson(i, p.Name, p.Role, p.TmdbId, p.JellyfinId)).ToList(),
-            Scenes = scenes.Select(Rounded).ToList(),
-            Clusters = clusters.Select((cluster, i) => Describe(i, cluster, labels[i], width, height)).ToList()
-        };
+        return Conclude(request, media, video.Duration, log.Frames, references, width, height) with { Preview = true };
     }
+
+    /// <summary>Gives each frame the stretch of the title nearest to it.</summary>
+    internal static IReadOnlyList<TimeRange> Spans(IReadOnlyList<double> times, double duration)
+        => times
+            .Select((time, i) => new TimeRange(
+                i == 0 ? 0 : (times[i - 1] + time) / 2,
+                i == times.Count - 1 ? Math.Max(time, duration) : (time + times[i + 1]) / 2))
+            .ToList();
 
     private static XRayCluster Describe(int id, FaceCluster cluster, ClusterLabel? label, int width, int height)
     {
-        var thumbnails = cluster.BestSightings
-            .DistinctBy(s => s.Point.ShotIndex)
+        var thumbnails = cluster.Sightings
+            .OrderByDescending(s => s.Face.Quality)
+            .DistinctBy(s => (int)(s.Point.Time / ThumbnailSpacing))
             .Take(MaxThumbnails)
             .Select(s => new XRayThumbnail(
-                s.Point.Time,
+                Math.Round(s.Point.Time, 3),
                 Math.Round(s.Face.Box.Left / width, 4),
                 Math.Round(s.Face.Box.Top / height, 4),
                 Math.Round(s.Face.Box.Width / width, 4),
@@ -105,76 +143,88 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
 
     private static TimeRange Rounded(TimeRange range) => new(Math.Round(range.Start, 3), Math.Round(range.End, 3));
 
-    /// <summary>The two passes over the video: find the shots, then follow the faces in each.</summary>
-    private async Task<(IReadOnlyList<FaceTrack> Tracks, IReadOnlyList<TimeRange> Scenes)> WatchAsync(
+    /// <summary>Works out who is who, and where scenes change, from what was seen.</summary>
+    private XRayDocument Conclude(
+        AnalysisRequest request,
+        MediaFingerprint media,
+        double duration,
+        IReadOnlyList<WatchedFrame> frames,
+        IReadOnlyList<CastReference> references,
+        int width,
+        int height)
+    {
+        var spans = Spans(frames.Select(f => f.Time).ToList(), duration);
+        var sightings = frames
+            .SelectMany((frame, i) =>
+            {
+                var covers = new TimeRange(Math.Max(spans[i].Start, frame.Time - MaxReach), Math.Min(spans[i].End, frame.Time + MaxReach));
+                return frame.Faces.Select(face => new FaceSighting(new SamplePoint(i, frame.Time, covers), face));
+            })
+            .ToList();
+        var scenes = new SceneDetector().Detect(spans, frames.Select(f => f.Look).ToList());
+        var clusters = new FaceClusterer().Cluster(sightings);
+        var labels = new CastLabeller().Label(clusters, references);
+        logger.LogInformation(
+            "{Path}: {Scenes} scenes, {Faces} faces in {Clusters} clusters, {Named} of them named",
+            request.MediaPath,
+            scenes.Count,
+            sightings.Count,
+            clusters.Count,
+            labels.Count(l => l is not null));
+        return new XRayDocument
+        {
+            GeneratedAt = DateTimeOffset.UtcNow,
+            Duration = duration,
+            Media = media,
+            People = request.Cast.Select((p, i) => new XRayPerson(i, p.Name, p.Role, p.TmdbId, p.JellyfinId)).ToList(),
+            Scenes = scenes.Select(Rounded).ToList(),
+            Clusters = clusters.Select((cluster, i) => Describe(i, cluster, labels[i], width, height)).ToList()
+        };
+    }
+
+    /// <summary>Looks at the frames the log does not have yet.</summary>
+    private async Task WatchAsync(
         FfmpegOptions decoder,
         AnalysisRequest request,
+        WatchLog log,
         double duration,
         int width,
         int height,
         IProgress<double>? progress,
         CancellationToken cancellationToken)
     {
-        var started = Stopwatch.GetTimestamp();
-        var shotProgress = progress is null ? null : new InlineProgress(value => progress.Report(value * ShotShare));
-        var shots = await new ShotDetector(decoder)
-            .DetectAsync(request.MediaPath, duration, shotProgress, cancellationToken)
-            .ConfigureAwait(false);
-        var plan = SamplePlan.Create(shots, skip: request.Skip);
-        logger.LogInformation(
-            "{Path}: {Shots} shots found in {Seconds:F1} s, {Samples} frames to analyse",
-            request.MediaPath,
-            shots.Count,
-            Stopwatch.GetElapsedTime(started).TotalSeconds,
-            plan.Points.Count);
+        var reader = new FrameReader(decoder);
+        var choice = await reader.ChooseAsync(request.MediaPath, duration, cancellationToken).ConfigureAwait(false);
+        var start = log.Frames.Count == 0 ? 0 : log.Frames[^1].Time + (choice == FrameChoice.Steady ? reader.Interval : 0.1);
+        if (start >= duration)
+        {
+            return;
+        }
 
-        started = Stopwatch.GetTimestamp();
-        var sceneDetector = new SceneDetector();
-        var tracks = await TrackFacesAsync(decoder, request.MediaPath, plan, sceneDetector, width, height, progress, cancellationToken)
-            .ConfigureAwait(false);
-        var scenes = sceneDetector.Detect(shots);
-        logger.LogInformation(
-            "{Path}: faces followed in {Seconds:F1} s, {Scenes} scenes",
-            request.MediaPath,
-            Stopwatch.GetElapsedTime(started).TotalSeconds,
-            scenes.Count);
-        return (tracks, scenes);
+        await foreach (var frame in reader.ReadAsync(request.MediaPath, choice, start, width, height, cancellationToken).ConfigureAwait(false))
+        {
+            // Seeking is not exact in every format.
+            if (log.Frames.Count > 0 && frame.Time <= log.Frames[^1].Time)
+            {
+                continue;
+            }
+
+            await LookAsync(frame, request.Skip, log, cancellationToken).ConfigureAwait(false);
+            progress?.Report(Math.Min(1, frame.Time / duration));
+        }
     }
 
-    private async Task<IReadOnlyList<FaceTrack>> TrackFacesAsync(
-        FfmpegOptions decoder,
-        string mediaPath,
-        SamplePlan plan,
-        SceneDetector scenes,
-        int width,
-        int height,
-        IProgress<double>? progress,
-        CancellationToken cancellationToken)
+    private async Task LookAsync(RgbFrame frame, IReadOnlyList<TimeRange> skip, WatchLog log, CancellationToken cancellationToken)
     {
-        var tracker = new FaceTracker();
-        var done = 0;
-        await foreach (var (point, frame) in new FrameSampler(decoder)
-            .ReadAsync(mediaPath, plan, width, height, cancellationToken)
-            .ConfigureAwait(false))
+        var started = Stopwatch.GetTimestamp();
+        var faces = skip.Any(range => range.Contains(frame.Time))
+            ? []
+            : await analyzer.AnalyzeAsync(frame, cancellationToken).ConfigureAwait(false);
+        log.Add(new WatchedFrame(frame.Time, FrameLook.Of(frame), faces.Where(f => f.Quality >= MinFaceQuality).ToList()));
+        if (throttle is not null)
         {
-            var started = Stopwatch.GetTimestamp();
-            scenes.Add(point.ShotIndex, frame);
-            var faces = await analyzer.AnalyzeAsync(frame, cancellationToken).ConfigureAwait(false);
-            tracker.Add(point, faces.Where(f => f.Quality >= MinFaceQuality).ToList());
-            done++;
-            progress?.Report(ShotShare + ((1 - ShotShare) * done / plan.Points.Count));
-            if (throttle is not null)
-            {
-                await throttle.PauseAsync(Stopwatch.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
-            }
+            await throttle.PauseAsync(Stopwatch.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
         }
-
-        if (done < plan.Points.Count)
-        {
-            logger.LogWarning("{Path} ended early: got {Done} of {Planned} frames", mediaPath, done, plan.Points.Count);
-        }
-
-        return tracker.Complete();
     }
 
     private async Task<IReadOnlyList<CastReference>> EmbedCastAsync(IReadOnlyList<CastMember> cast, CancellationToken cancellationToken)
@@ -209,11 +259,5 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
         }
 
         return references;
-    }
-
-    /// <summary>Unlike <see cref="Progress{T}"/>, reports on the calling thread and so in order.</summary>
-    private sealed class InlineProgress(Action<double> report) : IProgress<double>
-    {
-        public void Report(double value) => report(value);
     }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Entities;
@@ -9,47 +10,56 @@ namespace Jellyfin.Plugin.XRay.Analysis;
 /// <summary>Keeps results next to the media, or in the server's data folder when the media is read-only.</summary>
 public class ResultStore(IApplicationPaths paths, ILogger<ResultStore> logger)
 {
+    // Keyed by path. Reading every result takes a while in a large library, and they rarely change.
+    private readonly ConcurrentDictionary<string, (DateTime Written, XRaySummary? Summary)> _summaries = new();
+
+    private string ProgressFolder => Path.Combine(paths.DataPath, "xray", "progress");
+
+    /// <summary>Where to keep what has been seen of a title until its result is saved.</summary>
+    public string ProgressPath(BaseItem item) => Path.Combine(ProgressFolder, $"{item.Id:N}.bin");
+
     /// <summary>Returns the result for the file as it is now, or null if it is missing, outdated or unreadable.</summary>
     public async Task<XRayDocument?> LoadAsync(BaseItem item, CancellationToken cancellationToken)
-    {
-        if (!File.Exists(item.Path))
-        {
-            return null;
-        }
+        => await FindAsync(item, cancellationToken).ConfigureAwait(false) is var (path, _)
+            ? await ReadAsync<XRayDocument>(path, cancellationToken).ConfigureAwait(false)
+            : null;
 
-        var current = MediaFingerprint.Of(item.Path);
-        foreach (var path in new[] { PathNextTo(item), FallbackPath(item) }.Where(File.Exists))
-        {
-            try
-            {
-                await using var stream = File.OpenRead(path);
-                var document = await JsonSerializer.DeserializeAsync<XRayDocument>(stream, XRayDocument.JsonOptions, cancellationToken).ConfigureAwait(false);
-                if (document?.Version == XRayDocument.CurrentVersion && document.Media == current)
-                {
-                    return document;
-                }
-            }
-            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
-            {
-                logger.LogWarning(ex, "Ignoring the unreadable X-Ray file {Path}", path);
-            }
-        }
+    /// <summary>As <see cref="LoadAsync"/>, but returns only what kind of result it is.</summary>
+    public async Task<XRaySummary?> SummarizeAsync(BaseItem item, CancellationToken cancellationToken)
+        => (await FindAsync(item, cancellationToken).ConfigureAwait(false))?.Summary;
 
-        return null;
-    }
-
+    /// <summary>Saves a result. A full one replaces everything kept for the title so far.</summary>
     public async Task SaveAsync(BaseItem item, XRayDocument document, CancellationToken cancellationToken)
     {
+        var fallback = FallbackPath(item);
         try
         {
             await WriteAsync(PathNextTo(item), document, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            var fallback = FallbackPath(item);
             logger.LogWarning("Could not write next to {Media} ({Error}), so its X-Ray data is in {Path}", item.Path, ex.Message, fallback);
             Directory.CreateDirectory(Path.GetDirectoryName(fallback)!);
             await WriteAsync(fallback, document, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!document.Preview && File.Exists(ProgressPath(item)))
+        {
+            File.Delete(ProgressPath(item));
+        }
+    }
+
+    /// <summary>Deletes progress on titles that no longer need analysing.</summary>
+    public void DeleteProgressExcept(IEnumerable<BaseItem> items)
+    {
+        if (!Directory.Exists(ProgressFolder))
+        {
+            return;
+        }
+
+        foreach (var path in Directory.GetFiles(ProgressFolder, "*.bin").Except(items.Select(ProgressPath)))
+        {
+            File.Delete(path);
         }
     }
 
@@ -72,6 +82,54 @@ public class ResultStore(IApplicationPaths paths, ILogger<ResultStore> logger)
         {
             File.Delete(temporary);
             throw;
+        }
+    }
+
+    /// <summary>The best result for the file as it is now: a full one wherever it is, or else a preview.</summary>
+    private async Task<(string Path, XRaySummary Summary)?> FindAsync(BaseItem item, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(item.Path))
+        {
+            return null;
+        }
+
+        var media = MediaFingerprint.Of(item.Path);
+        (string Path, XRaySummary Summary)? preview = null;
+        foreach (var path in new[] { PathNextTo(item), FallbackPath(item) }.Where(File.Exists))
+        {
+            var written = File.GetLastWriteTimeUtc(path);
+            if (!_summaries.TryGetValue(path, out var known) || known.Written != written)
+            {
+                known = (written, await ReadAsync<XRaySummary>(path, cancellationToken).ConfigureAwait(false));
+                _summaries[path] = known;
+            }
+
+            if (known.Summary is { Version: XRayDocument.CurrentVersion } summary && summary.Media == media)
+            {
+                if (!summary.Preview)
+                {
+                    return (path, summary);
+                }
+
+                preview ??= (path, summary);
+            }
+        }
+
+        return preview;
+    }
+
+    private async Task<T?> ReadAsync<T>(string path, CancellationToken cancellationToken)
+        where T : class
+    {
+        try
+        {
+            await using var stream = File.OpenRead(path);
+            return await JsonSerializer.DeserializeAsync<T>(stream, XRayDocument.JsonOptions, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Ignoring the unreadable X-Ray file {Path}", path);
+            return null;
         }
     }
 

@@ -11,17 +11,21 @@ internal sealed class FfmpegProcess : IAsyncDisposable
     private readonly Process _process;
     private readonly Task<string> _errors;
 
-    private FfmpegProcess(Process process)
+    private FfmpegProcess(Process process, Func<string, bool>? takeLine, Action? ended)
     {
         _process = process;
-        _errors = ReadTailAsync(process.StandardError);
+        _errors = ReadTailAsync(process.StandardError, takeLine, ended);
     }
 
     public StreamReader Text => _process.StandardOutput;
 
     public Stream Binary => _process.StandardOutput.BaseStream;
 
-    public static FfmpegProcess Start(string path, IEnumerable<string> arguments)
+    /// <param name="path">The program.</param>
+    /// <param name="arguments">Its arguments.</param>
+    /// <param name="takeLine">Offered each line of stderr; returns whether it was something other than an error.</param>
+    /// <param name="ended">Called once stderr closes.</param>
+    public static FfmpegProcess Start(string path, IEnumerable<string> arguments, Func<string, bool>? takeLine = null, Action? ended = null)
     {
         var info = new ProcessStartInfo(path)
         {
@@ -45,11 +49,11 @@ internal sealed class FfmpegProcess : IAsyncDisposable
             // Not permitted, or already exited. Priority is only a courtesy to playback.
         }
 
-        return new FfmpegProcess(process);
+        return new FfmpegProcess(process, takeLine, ended);
     }
 
     /// <summary>Arguments shared by every decode of the main video stream.</summary>
-    public static List<string> DecodeArguments(FfmpegOptions options, string mediaPath)
+    public static List<string> DecodeArguments(FfmpegOptions options, string mediaPath, IEnumerable<string> inputOptions)
     {
         List<string> arguments = ["-hide_banner", "-nostdin", "-v", "error"];
         if (options.VaapiDevice is { } device)
@@ -58,6 +62,8 @@ internal sealed class FfmpegProcess : IAsyncDisposable
         }
 
         arguments.AddRange(["-threads", options.Threads.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+
+        arguments.AddRange(inputOptions);
 
         // The file: prefix stops a media name containing a colon being read as a protocol.
         // Capital V skips attached pictures such as cover art.
@@ -95,11 +101,16 @@ internal sealed class FfmpegProcess : IAsyncDisposable
     }
 
     /// <summary>Drains stderr so ffmpeg never blocks on it, keeping only the end.</summary>
-    private static async Task<string> ReadTailAsync(StreamReader reader)
+    private static async Task<string> ReadTailAsync(StreamReader reader, Func<string, bool>? takeLine, Action? ended)
     {
         var tail = new StringBuilder();
         while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
         {
+            if (takeLine?.Invoke(line) == true)
+            {
+                continue;
+            }
+
             tail.AppendLine(line);
             if (tail.Length > MaxErrorLength)
             {
@@ -107,6 +118,7 @@ internal sealed class FfmpegProcess : IAsyncDisposable
             }
         }
 
+        ended?.Invoke();
         return tail.ToString();
     }
 }

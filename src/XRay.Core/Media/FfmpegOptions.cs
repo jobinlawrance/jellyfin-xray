@@ -21,8 +21,8 @@ public sealed record FfmpegOptions
     /// Filter that resizes decoded video and leaves it in normal memory. Scaling happens on the GPU when decoding
     /// does: copying full-size frames back first is slower than not using the GPU at all.
     /// </summary>
-    internal string ScaleFilter(int width, int height, string softwareFlags = "bicubic")
+    internal string ScaleFilter(int width, int height)
         => VaapiDevice is null
-            ? $"scale={width}:{height}:flags={softwareFlags}"
+            ? $"scale={width}:{height}:flags=area"
             : $"scale_vaapi=w={width}:h={height}:format=nv12,hwdownload,format=nv12";
 }

@@ -9,7 +9,7 @@ Design whiteboard (source of the decisions below): https://claude.ai/artifact/Af
 - **Plugin (required C#):** class library targeting **Jellyfin 12 (`net10.0`, built against 12.4) and 10.11 (`net9.0`)**, one build each, referencing `Jellyfin.Controller` / `Jellyfin.Model` NuGet packages.
   - Scheduled tasks, plugin configuration, API controllers.
   - Cast data via `ILibraryManager.GetPeople(item)`.
-  - Frames via Jellyfin's bundled ffmpeg (run as a process; `scdet` filter for shot detection). With HW decode, scale on the GPU too: copying full-size frames back is slower than software decoding.
+  - Frames via Jellyfin's bundled ffmpeg (run as a process). With HW decode, scale on the GPU too: copying full-size frames back is slower than software decoding.
   - Inference via `Microsoft.ML.OnnxRuntime`: in-process on the CPU, in a separate program (`xray-gpu`, `src/XRay.GpuWorker`) on the GPU. **Use the GPU when a usable one is found, otherwise fall back to the CPU.**
   - GPU support is part of the plugin. Intel works today (VAAPI + OpenVINO execution provider; Jellyfin's Docker image already has the driver). The OpenVINO library (~130 MB) is **downloaded on first use**, not bundled. NVIDIA and AMD are untested.
   - **Never load GPU libraries into Jellyfin itself.** Its Docker image preloads jemalloc, which Intel's driver crashes with (`free(): invalid size`), taking the server down. `xray-gpu` starts without `LD_PRELOAD` and falls back to the CPU if it fails. Test GPU changes in the real Docker image.
@@ -24,10 +24,10 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 
 ## Pipeline (per movie or episode, scheduled task)
 
-1. Split into shots (ffmpeg `scdet`).
-2. Sample a few frames per shot (not blindly every second).
+1. **Quick pass over every title first:** a rough result from the trickplay images Jellyfin already has (320 px, every 10 s; under a minute a film). Marked `preview` in the JSON, shown to viewers, replaced by step 2.
+2. **Full pass, reading the video once:** only keyframes are decoded when they are at most 4 s apart on average; otherwise everything is decoded and a frame taken every 2 s. Do not go back to finding every shot first: it took 3-4 times as long for nearly the same result. What was seen is logged in `<data>/xray/progress` so a restart carries on.
 3. Detect + embed faces: InsightFace SCRFD + ArcFace (`buffalo_l`), ONNX. Non-commercial model licence is accepted. Models are **downloaded on first run**, not bundled.
-4. Track faces within shots and cluster across the title (~15–40 identities).
+4. Cluster faces across the title; scenes come from how alike nearby frames look.
 5. **Label clusters against this title's cast only** (closed set, not open celebrity recognition). Billing order as prior; Hungarian assignment.
 6. Corrections: **any user can suggest, admins approve**; one fix relabels a whole cluster.
 7. Write X-Ray JSON: segments → TMDB person IDs.

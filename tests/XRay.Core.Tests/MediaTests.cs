@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using SkiaSharp;
 using XRay.Core.Faces;
 using XRay.Core.Imaging;
 using XRay.Core.Media;
@@ -9,38 +10,6 @@ namespace XRay.Core.Tests;
 
 public class MediaTests
 {
-    [Fact]
-    public void Shots_IgnoreFlashesAndCoverTheWholeTitle()
-    {
-        var shots = new ShotDetector(new FfmpegOptions()).ToShots([0.1, 5, 5.2, 9, 19.9], 20);
-
-        Assert.Equal([new(0, 5), new(5, 9), new(9, 20)], shots);
-    }
-
-    [Fact]
-    public void Cuts_IncludeWeakOnesInDarkScenesButNotFastMovement()
-    {
-        // Still and dark with one weak cut at frame 10; constant movement from 20, with a similar jump at 30.
-        var frames = Enumerable.Range(0, 60)
-            .Select(i => new ShotDetector.FrameChange(i, i == 10 ? 5.5 : i == 30 ? 9 : i is >= 20 and < 40 ? 4.5 : 0.3, i is 10 or 30 ? 5 : i == 50 ? 25 : 0.2))
-            .ToList();
-
-        Assert.Equal([10.0, 50.0], new ShotDetector(new FfmpegOptions()).FindCuts(frames));
-    }
-
-    [Fact]
-    public void Plan_SamplesEveryShotInsideItsBoundsAndSkipsRanges()
-    {
-        List<TimeRange> shots = [new(0, 0.5), new(0.5, 10), new(10, 40), new(40, 41)];
-
-        var points = SamplePlan.Create(shots, skip: [new(10, 40)]).Points;
-
-        Assert.Equal([0, 1, 3], points.Select(p => p.ShotIndex).Distinct());
-        Assert.All(points, p => Assert.True(shots[p.ShotIndex].Contains(p.Time)));
-        Assert.Equal(points.Select(p => p.GridIndex).Distinct().Order(), points.Select(p => p.GridIndex));
-        Assert.Equal(5, points.Count(p => p.ShotIndex == 1));
-    }
-
     [Fact]
     public void Probe_CorrectsAnamorphicAndRotatedVideo()
     {
@@ -53,72 +22,115 @@ public class MediaTests
     }
 
     [Fact]
-    public async Task Ffmpeg_FindsCutsAndReturnsExactlyThePlannedFrames()
+    public void Spans_ShareOutTheWholeTitle()
+        => Assert.Equal([new(0, 2), new(2, 5), new(5, 20)], XRayPipeline.Spans([1, 3, 7], 20));
+
+    [Theory]
+    [InlineData(24, FrameChoice.Keyframes, new[] { 0.0, 1, 2, 3, 4, 5, 6, 7, 8, 9 })]
+    [InlineData(240, FrameChoice.Steady, new[] { 0.0, 2, 4, 6, 8 })]
+    public async Task Reader_UsesKeyframesOnlyWhenThereAreEnough(int keyframeInterval, FrameChoice expected, double[] times)
     {
-        // Red for 3 s, green for 4 s, blue for 3 s.
-        var path = Path.Combine(Path.GetTempPath(), $"xray test {Guid.NewGuid():N}.mp4");
+        using var video = await TestVideo.CreateAsync(10, keyframeInterval);
+        var reader = new FrameReader(new FfmpegOptions());
+
+        var choice = await reader.ChooseAsync(video.Path, 10, default);
+        var all = await TimesAsync(reader, video.Path, choice, 0);
+        var rest = await TimesAsync(reader, video.Path, choice, 4);
+
+        Assert.Equal(expected, choice);
+        Assert.Equal(times, all.Select(t => Math.Round(t, 1)));
+        Assert.Equal(times.Where(t => t >= 4), rest.Select(t => Math.Round(t, 1)));
+    }
+
+    [Fact]
+    public async Task Pipeline_CarriesOnWhereItStopped()
+    {
+        using var video = await TestVideo.CreateAsync(10, 24);
+        var progress = video.Path + ".progress";
         try
         {
-            using (var process = Process.Start("ffmpeg", [
-                "-v", "error", "-f", "lavfi", "-i", "color=red:s=320x180:r=24:d=3", "-f", "lavfi", "-i", "color=lime:s=320x180:r=24:d=4",
-                "-f", "lavfi", "-i", "color=blue:s=320x180:r=24:d=3", "-filter_complex", "[0][1][2]concat=n=3", "-pix_fmt", "yuv420p", path]))
+            var request = new AnalysisRequest(video.Path, [], [], progress);
+            var stopped = new CountingAnalyzer { StopAfter = 4 };
+            await Assert.ThrowsAsync<OperationCanceledException>(
+                () => new XRayPipeline(stopped, new FfmpegOptions(), NullLogger.Instance).AnalyzeAsync(request, null, default));
+
+            // As if the server had died halfway through writing the last frame.
+            using (var file = File.OpenWrite(progress))
             {
-                await process.WaitForExitAsync();
-                Assert.Equal(0, process.ExitCode);
+                file.SetLength(file.Length - 100);
             }
 
-            var options = new FfmpegOptions();
-            var video = await VideoInfo.ProbeAsync(options, path, default);
-            var shots = await new ShotDetector(options).DetectAsync(path, video.Duration, null, default);
-            var plan = SamplePlan.Create(shots, interval: 1);
-            var channels = new List<int>();
-            await foreach (var (point, frame) in new FrameSampler(options).ReadAsync(path, plan, 64, 36, default))
-            {
-                var pixel = frame.Pixels.AsSpan(0, 3).ToArray();
-                Assert.Equal(point.ShotIndex, Array.IndexOf(pixel, pixel.Max()));
-                channels.Add(point.ShotIndex);
-            }
+            var resumed = new CountingAnalyzer();
+            var document = await new XRayPipeline(resumed, new FfmpegOptions(), NullLogger.Instance).AnalyzeAsync(request, null, default);
+            var whole = await new XRayPipeline(new CountingAnalyzer(), new FfmpegOptions(), NullLogger.Instance)
+                .AnalyzeAsync(request with { ProgressPath = null }, null, default);
 
-            Assert.Equal(3, shots.Count);
-            Assert.Equal(3, shots[0].End, 0.05);
-            Assert.Equal(7, shots[1].End, 0.05);
-            Assert.Equal([0, 0, 0, 1, 1, 1, 1, 2, 2, 2], channels);
+            Assert.Equal(7, resumed.Frames);
+            Assert.Equal(whole.Clusters.Single().Appearances, document.Clusters.Single().Appearances);
+            Assert.Equal(whole.Scenes, document.Scenes);
+
+            // A different file must not inherit anything.
+            File.SetLastWriteTimeUtc(video.Path, DateTime.UnixEpoch);
+            var replaced = new CountingAnalyzer();
+            await new XRayPipeline(replaced, new FfmpegOptions(), NullLogger.Instance).AnalyzeAsync(request, null, default);
+            Assert.Equal(10, replaced.Frames);
         }
         finally
         {
-            File.Delete(path);
+            File.Delete(progress);
         }
     }
 
     [Fact]
-    public async Task Pipeline_StartsAgainOnTheCpuWhenGpuDecodingFails()
+    public void Thumbnails_AreCutFromTheirSheetsInOrder()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"xray test {Guid.NewGuid():N}.mp4");
+        // Two sheets of 2 x 2 pictures, the last with one picture in it.
+        var folder = Directory.CreateTempSubdirectory("xray-test").FullName;
         try
         {
-            using (var process = Process.Start("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=24:d=4", "-pix_fmt", "yuv420p", path]))
+            SKColor[] colours = [SKColors.Red, SKColors.Lime, SKColors.Blue, SKColors.White, SKColors.Black];
+            var files = new List<string>();
+            for (var sheet = 0; sheet < 2; sheet++)
             {
-                await process.WaitForExitAsync();
-                Assert.Equal(0, process.ExitCode);
+                using var bitmap = new SKBitmap(64, 36);
+                for (var cell = 0; cell < 4 && (sheet * 4) + cell < colours.Length; cell++)
+                {
+                    bitmap.Erase(colours[(sheet * 4) + cell], SKRectI.Create(cell % 2 * 32, cell / 2 * 18, 32, 18));
+                }
+
+                files.Add(Path.Combine(folder, $"{sheet}.png"));
+                using var stream = File.Create(files[^1]);
+                bitmap.Encode(stream, SKEncodedImageFormat.Png, 100);
             }
 
-            var analyzer = new CountingAnalyzer();
-            var pipeline = new XRayPipeline(analyzer, new FfmpegOptions { VaapiDevice = "/nonexistent" }, NullLogger.Instance);
+            var frames = new ThumbnailSheets(files, 32, 18, 2, 2, 5, 10).Read().ToList();
 
-            await pipeline.AnalyzeAsync(new AnalysisRequest(path, [], []), null, default);
-
-            Assert.Equal(2, analyzer.Frames);
+            Assert.Equal([0, 10, 20, 30, 40], frames.Select(f => f.Time));
+            var middle = ((18 * 64) + 32) * 3;
+            Assert.Equal(colours, frames.Select(f => new SKColor(f.Pixels[middle], f.Pixels[middle + 1], f.Pixels[middle + 2])));
         }
         finally
         {
-            File.Delete(path);
+            Directory.Delete(folder, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task Pipeline_CarriesOnWithTheCpuWhenGpuDecodingFails()
+    {
+        using var video = await TestVideo.CreateAsync(4, 24);
+        var analyzer = new CountingAnalyzer();
+        var pipeline = new XRayPipeline(analyzer, new FfmpegOptions { VaapiDevice = "/nonexistent" }, NullLogger.Instance);
+
+        await pipeline.AnalyzeAsync(new AnalysisRequest(video.Path, [], []), null, default);
+
+        Assert.Equal(4, analyzer.Frames);
     }
 
     [Fact]
     public async Task Ffmpeg_ReportsUnreadableFiles()
         => await Assert.ThrowsAsync<InvalidDataException>(
-            () => new ShotDetector(new FfmpegOptions()).DetectAsync("/nonexistent.mkv", 10, null, default));
+            () => TimesAsync(new FrameReader(new FfmpegOptions()), "/nonexistent.mkv", FrameChoice.Keyframes, 0));
 
     [Fact]
     public void Aligner_RecoversRotationScaleAndShift()
@@ -141,19 +153,18 @@ public class MediaTests
     }
 
     [Fact]
-    public void Scenes_KeepBackAndForthShotsTogetherAndSplitWhereTheLookChanges()
+    public void Scenes_KeepBackAndForthViewsTogetherAndSplitWhereTheLookChanges()
     {
         // A conversation cutting red, green, red, green; then one cutting blue, white, blue, white.
         byte[][] colours = [[200, 20, 20], [20, 200, 20], [20, 20, 200], [230, 230, 230]];
-        var detector = new SceneDetector();
-        var shots = Enumerable.Range(0, 16).Select(i => new TimeRange(i * 5, (i + 1) * 5)).ToList();
-        for (var i = 0; i < shots.Count; i++)
+        var views = Enumerable.Range(0, 16).Select(i => new TimeRange(i * 5, (i + 1) * 5)).ToList();
+        var looks = views.Select((_, i) =>
         {
             var colour = colours[(i / 8 * 2) + (i % 2)];
-            detector.Add(i, new RgbFrame(128, 72, Enumerable.Range(0, 128 * 72 * 3).Select(p => colour[p % 3]).ToArray()));
-        }
+            return FrameLook.Of(new RgbFrame(128, 72, Enumerable.Range(0, 128 * 72 * 3).Select(p => colour[p % 3]).ToArray()));
+        }).ToList();
 
-        Assert.Equal([new(0, 40), new(40, 80)], detector.Detect(shots));
+        Assert.Equal([new(0, 40), new(40, 80)], new SceneDetector().Detect(views, looks));
     }
 
     [Fact]
@@ -199,20 +210,53 @@ public class MediaTests
         Assert.Equal([(10, 85), (130, 155), (190, 200)], segments.Select(s => (s.Start, s.End)));
     }
 
+    private static async Task<List<double>> TimesAsync(FrameReader reader, string path, FrameChoice choice, double start)
+    {
+        var times = new List<double>();
+        await foreach (var frame in reader.ReadAsync(path, choice, start, 64, 36, default))
+        {
+            times.Add(frame.Time);
+        }
+
+        return times;
+    }
+
+    private sealed class TestVideo : IDisposable
+    {
+        public required string Path { get; init; }
+
+        public static async Task<TestVideo> CreateAsync(int seconds, int keyframeInterval)
+        {
+            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"xray test {Guid.NewGuid():N}.mp4");
+            using var process = Process.Start("ffmpeg", [
+                "-v", "error", "-f", "lavfi", "-i", $"testsrc=s=320x180:r=24:d={seconds}",
+                "-g", $"{keyframeInterval}", "-keyint_min", $"{keyframeInterval}", "-sc_threshold", "0", "-pix_fmt", "yuv420p", path]);
+            await process.WaitForExitAsync();
+            Assert.Equal(0, process.ExitCode);
+            return new TestVideo { Path = path };
+        }
+
+        public void Dispose() => File.Delete(Path);
+    }
+
+    /// <summary>Sees the same person in every frame.</summary>
     private sealed class CountingAnalyzer : IFaceAnalyzer
     {
+        private static readonly float[] _identity = TestData.Identity(new Random(1));
+
         public bool UsesGpu => false;
+
+        public int StopAfter { get; init; } = int.MaxValue;
+
+        public int Frames { get; private set; }
 
         public void Dispose()
         {
         }
 
-        public int Frames { get; private set; }
-
         public Task<IReadOnlyList<DetectedFace>> AnalyzeAsync(RgbFrame frame, CancellationToken cancellationToken)
-        {
-            Frames++;
-            return Task.FromResult<IReadOnlyList<DetectedFace>>([]);
-        }
+            => Frames++ == StopAfter
+                ? throw new OperationCanceledException()
+                : Task.FromResult<IReadOnlyList<DetectedFace>>([TestData.Face(_identity)]);
     }
 }
