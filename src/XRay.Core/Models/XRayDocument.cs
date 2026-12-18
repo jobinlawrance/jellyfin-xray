@@ -28,6 +28,9 @@ public sealed record XRayDocument
     /// <summary>The cast that clusters were matched against, in billing order.</summary>
     public required IReadOnlyList<XRayPerson> People { get; init; }
 
+    /// <summary>Contiguous scenes covering the whole title.</summary>
+    public required IReadOnlyList<TimeRange> Scenes { get; init; }
+
     /// <summary>Everyone found, named or not. Corrections work on these.</summary>
     public required IReadOnlyList<XRayCluster> Clusters { get; init; }
 }

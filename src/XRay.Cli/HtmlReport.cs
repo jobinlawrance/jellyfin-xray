@@ -27,7 +27,9 @@ internal static class HtmlReport
             .Append(Style)
             .Append("</style><h1>")
             .Append(WebUtility.HtmlEncode(Path.GetFileName(mediaPath)))
-            .Append("</h1><p>Every picture in a row should be the same person. Grey rows would be hidden from viewers.</p>");
+            .Append("</h1><h2>Scenes</h2><p>What viewers would see: everyone in the scene, for the whole scene.</p>");
+        await AppendScenesAsync(html, mediaPath, document, cancellationToken);
+        html.Append("<h2>People</h2><p>Every picture in a row should be the same person. Grey rows would be hidden from viewers.</p>");
 
         foreach (var cluster in document.Clusters)
         {
@@ -42,8 +44,7 @@ internal static class HtmlReport
                 var images = await Task.WhenAll(crops.Select(c => CropAsync(mediaPath, c, cancellationToken)));
                 foreach (var (crop, image) in crops.Zip(images))
                 {
-                    var time = TimeSpan.FromSeconds(crop.Time).ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture);
-                    html.Append(CultureInfo.InvariantCulture, $"<figure><img src=\"data:image/jpeg;base64,{Convert.ToBase64String(image)}\">{time}</figure>");
+                    AppendFigure(html, image, crop.Time);
                 }
             }
 
@@ -61,7 +62,30 @@ internal static class HtmlReport
         return html.ToString();
     }
 
-    private static async Task<byte[]> CropAsync(string mediaPath, XRayThumbnail crop, CancellationToken cancellationToken)
+    private static async Task AppendScenesAsync(StringBuilder html, string mediaPath, XRayDocument document, CancellationToken cancellationToken)
+    {
+        const int Pictures = 4;
+        foreach (var scene in Timeline.Build(document, ShownConfidence))
+        {
+            var names = string.Join(", ", scene.People.Select(id => document.People[id].Name));
+            html.Append(CultureInfo.InvariantCulture, $"<section><h2>{WebUtility.HtmlEncode(names)} <small>{Clock(scene.Start)} to {Clock(scene.End)}</small></h2>");
+            var times = Enumerable.Range(0, Pictures).Select(i => scene.Start + ((scene.End - scene.Start) * (i + 0.5) / Pictures)).ToList();
+            var images = await Task.WhenAll(times.Select(time => GrabAsync(mediaPath, time, "scale=-2:110", cancellationToken)));
+            foreach (var (time, image) in times.Zip(images))
+            {
+                AppendFigure(html, image, time);
+            }
+
+            html.Append("</section>");
+        }
+    }
+
+    private static void AppendFigure(StringBuilder html, byte[] image, double time)
+        => html.Append(CultureInfo.InvariantCulture, $"<figure><img src=\"data:image/jpeg;base64,{Convert.ToBase64String(image)}\">{Clock(time)}</figure>");
+
+    private static string Clock(double seconds) => TimeSpan.FromSeconds(seconds).ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture);
+
+    private static Task<byte[]> CropAsync(string mediaPath, XRayThumbnail crop, CancellationToken cancellationToken)
     {
         // Widen the box by 30% on each side so hair and chin are visible.
         var left = Math.Max(0, crop.Left - (crop.Width * 0.3));
@@ -71,10 +95,15 @@ internal static class HtmlReport
         var filter = string.Create(
             CultureInfo.InvariantCulture,
             $"crop=iw*{width:F4}:ih*{height:F4}:iw*{left:F4}:ih*{top:F4},scale=-2:160");
+        return GrabAsync(mediaPath, crop.Time, filter, cancellationToken);
+    }
+
+    private static async Task<byte[]> GrabAsync(string mediaPath, double time, string filter, CancellationToken cancellationToken)
+    {
         var info = new ProcessStartInfo("ffmpeg") { RedirectStandardOutput = true };
         string[] arguments =
         [
-            "-nostdin", "-v", "error", "-ss", crop.Time.ToString(CultureInfo.InvariantCulture), "-i", "file:" + mediaPath,
+            "-nostdin", "-v", "error", "-ss", time.ToString(CultureInfo.InvariantCulture), "-i", "file:" + mediaPath,
             "-map", "0:V:0", "-frames:v", "1", "-vf", filter, "-f", "mjpeg", "-"
         ];
         foreach (var argument in arguments)

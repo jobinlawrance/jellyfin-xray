@@ -29,7 +29,8 @@ Needs the .NET 9 SDK and ffmpeg 7 or newer.
 2. A frame is sampled about every two seconds within each shot, with at least one per shot.
 3. SCRFD finds faces and ArcFace turns each into an identity vector.
 4. Faces are followed through each shot, then grouped across the title. Two faces in one frame are never grouped.
-5. Groups are matched to this title's cast only. Side profiles that match no portrait can borrow a name from a group
+5. Shots that look alike and sit close together are joined into scenes. Everyone seen in a scene is listed for all of it.
+6. Groups are matched to this title's cast only. Side profiles that match no portrait can borrow a name from a group
    they clearly resemble. Anyone else stays unidentified.
 
 ## Development

@@ -130,7 +130,23 @@ public class MediaTests
     }
 
     [Fact]
-    public void Timeline_HidesUncertainPeopleAndBridgesShortGaps()
+    public void Scenes_KeepBackAndForthShotsTogetherAndSplitWhereTheLookChanges()
+    {
+        // A conversation cutting red, green, red, green; then one cutting blue, white, blue, white.
+        byte[][] colours = [[200, 20, 20], [20, 200, 20], [20, 20, 200], [230, 230, 230]];
+        var detector = new SceneDetector();
+        var shots = Enumerable.Range(0, 16).Select(i => new TimeRange(i * 5, (i + 1) * 5)).ToList();
+        for (var i = 0; i < shots.Count; i++)
+        {
+            var colour = colours[(i / 8 * 2) + (i % 2)];
+            detector.Add(i, new RgbFrame(128, 72, Enumerable.Range(0, 128 * 72 * 3).Select(p => colour[p % 3]).ToArray()));
+        }
+
+        Assert.Equal([new(0, 40), new(40, 80)], detector.Detect(shots));
+    }
+
+    [Fact]
+    public void Timeline_ListsEveryoneForTheWholeSceneAndHidesUncertainPeople()
     {
         var document = new XRayDocument
         {
@@ -138,10 +154,11 @@ public class MediaTests
             Duration = 100,
             Media = new MediaFingerprint(1, default),
             People = [],
+            Scenes = [new(0, 20), new(20, 40), new(40, 100)],
             Clusters =
             [
                 new(0, 7, 0.9, 0.6, [], [new(0, 10), new(12, 20)]),
-                new(1, 8, 0.9, 0.6, [], [new(15, 30)]),
+                new(1, 8, 0.9, 0.6, [], [new(15, 20), new(25, 30)]),
                 new(2, 9, 0.1, 0.2, [], [new(0, 30)]),
                 new(3, null, 0, 0, [], [new(0, 30)])
             ]
@@ -149,7 +166,7 @@ public class MediaTests
 
         var segments = Timeline.Build(document, 0.4);
 
-        Assert.Equal([(0, 15, "7"), (15, 20, "7,8"), (20, 30, "8")], segments.Select(s => (s.Start, s.End, string.Join(',', s.People))));
+        Assert.Equal([(0, 20, "7,8"), (20, 40, "8")], segments.Select(s => (s.Start, s.End, string.Join(',', s.People))));
     }
 
     private sealed class CountingAnalyzer : IFaceAnalyzer

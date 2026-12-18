@@ -48,15 +48,16 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
 
         var (width, height) = video.FitWidth(FrameWidth);
         IReadOnlyList<FaceTrack> tracks;
+        IReadOnlyList<TimeRange> scenes;
         try
         {
-            tracks = await WatchAsync(ffmpeg, request, video.Duration, width, height, progress, cancellationToken).ConfigureAwait(false);
+            (tracks, scenes) = await WatchAsync(ffmpeg, request, video.Duration, width, height, progress, cancellationToken).ConfigureAwait(false);
         }
         catch (InvalidDataException ex) when (ffmpeg.VaapiDevice is not null)
         {
             // Not every GPU decodes every codec, and rotated video needs a software filter.
             logger.LogWarning("{Path}: GPU decoding failed, starting again on the CPU. {Error}", request.MediaPath, ex.Message);
-            tracks = await WatchAsync(ffmpeg with { VaapiDevice = null }, request, video.Duration, width, height, progress, cancellationToken)
+            (tracks, scenes) = await WatchAsync(ffmpeg with { VaapiDevice = null }, request, video.Duration, width, height, progress, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -76,6 +77,7 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             Duration = video.Duration,
             Media = fingerprint,
             People = request.Cast.Select((p, i) => new XRayPerson(i, p.Name, p.Role, p.TmdbId, p.JellyfinId)).ToList(),
+            Scenes = scenes.Select(Rounded).ToList(),
             Clusters = clusters.Select((cluster, i) => Describe(i, cluster, labels[i], width, height)).ToList()
         };
     }
@@ -98,11 +100,13 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             Math.Round(label?.Confidence ?? 0, 3),
             Math.Round(label?.Similarity ?? 0, 3),
             thumbnails,
-            cluster.Appearances.Select(a => new TimeRange(Math.Round(a.Start, 3), Math.Round(a.End, 3))).ToList());
+            cluster.Appearances.Select(Rounded).ToList());
     }
 
+    private static TimeRange Rounded(TimeRange range) => new(Math.Round(range.Start, 3), Math.Round(range.End, 3));
+
     /// <summary>The two passes over the video: find the shots, then follow the faces in each.</summary>
-    private async Task<IReadOnlyList<FaceTrack>> WatchAsync(
+    private async Task<(IReadOnlyList<FaceTrack> Tracks, IReadOnlyList<TimeRange> Scenes)> WatchAsync(
         FfmpegOptions decoder,
         AnalysisRequest request,
         double duration,
@@ -125,15 +129,23 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             plan.Points.Count);
 
         started = Stopwatch.GetTimestamp();
-        var tracks = await TrackFacesAsync(decoder, request.MediaPath, plan, width, height, progress, cancellationToken).ConfigureAwait(false);
-        logger.LogInformation("{Path}: faces followed in {Seconds:F1} s", request.MediaPath, Stopwatch.GetElapsedTime(started).TotalSeconds);
-        return tracks;
+        var sceneDetector = new SceneDetector();
+        var tracks = await TrackFacesAsync(decoder, request.MediaPath, plan, sceneDetector, width, height, progress, cancellationToken)
+            .ConfigureAwait(false);
+        var scenes = sceneDetector.Detect(shots);
+        logger.LogInformation(
+            "{Path}: faces followed in {Seconds:F1} s, {Scenes} scenes",
+            request.MediaPath,
+            Stopwatch.GetElapsedTime(started).TotalSeconds,
+            scenes.Count);
+        return (tracks, scenes);
     }
 
     private async Task<IReadOnlyList<FaceTrack>> TrackFacesAsync(
         FfmpegOptions decoder,
         string mediaPath,
         SamplePlan plan,
+        SceneDetector scenes,
         int width,
         int height,
         IProgress<double>? progress,
@@ -146,6 +158,7 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             .ConfigureAwait(false))
         {
             var started = Stopwatch.GetTimestamp();
+            scenes.Add(point.ShotIndex, frame);
             var faces = await analyzer.AnalyzeAsync(frame, cancellationToken).ConfigureAwait(false);
             tracker.Add(point, faces.Where(f => f.Quality >= MinFaceQuality).ToList());
             done++;

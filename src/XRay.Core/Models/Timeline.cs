@@ -2,49 +2,34 @@ using XRay.Core.Media;
 
 namespace XRay.Core.Models;
 
-/// <summary>A span during which the same people are on screen.</summary>
+/// <summary>A scene and everyone seen in it, in billing order.</summary>
 public sealed record XRaySegment(double Start, double End, IReadOnlyList<int> People);
 
 /// <summary>Turns clusters into what viewers see.</summary>
 public static class Timeline
 {
+    // Appearances end exactly on cuts, so a smaller overlap is only rounding.
+    private const double MinOverlap = 0.1;
+
+    /// <summary>
+    /// Lists each person for the whole of any scene they appear in, so names hold steady while the camera cuts
+    /// back and forth. Scenes with nobody to show are left out.
+    /// </summary>
     /// <param name="document">The analysis.</param>
     /// <param name="minConfidence">Clusters below this are hidden, as are unidentified ones.</param>
-    /// <param name="maxGap">Absences up to this many seconds (a reverse shot, a turned head) are bridged.</param>
-    public static IReadOnlyList<XRaySegment> Build(XRayDocument document, double minConfidence, double maxGap = 4)
+    public static IReadOnlyList<XRaySegment> Build(XRayDocument document, double minConfidence)
     {
-        var events = new List<(double Time, int Person, bool Enters)>();
-        var people = document.Clusters
-            .Where(c => c.PersonId is not null && c.Confidence >= minConfidence)
-            .GroupBy(c => c.PersonId!.Value);
-        foreach (var person in people)
-        {
-            foreach (var range in TimeRange.Merge(person.SelectMany(c => c.Appearances), maxGap))
-            {
-                events.Add((range.Start, person.Key, true));
-                events.Add((range.End, person.Key, false));
-            }
-        }
-
-        var segments = new List<XRaySegment>();
-        var present = new SortedSet<int>();
-        var start = 0.0;
-        foreach (var moment in events.GroupBy(e => e.Time).OrderBy(g => g.Key))
-        {
-            if (present.Count > 0)
-            {
-                segments.Add(new XRaySegment(start, moment.Key, [.. present]));
-            }
-
-            // Leave before entering, so nobody is dropped by touching ranges.
-            foreach (var change in moment.OrderBy(e => e.Enters))
-            {
-                _ = change.Enters ? present.Add(change.Person) : present.Remove(change.Person);
-            }
-
-            start = moment.Key;
-        }
-
-        return segments;
+        var shown = document.Clusters.Where(c => c.PersonId is not null && c.Confidence >= minConfidence).ToList();
+        return document.Scenes
+            .Select(scene => new XRaySegment(
+                scene.Start,
+                scene.End,
+                shown.Where(c => c.Appearances.Any(a => Math.Min(a.End, scene.End) - Math.Max(a.Start, scene.Start) >= MinOverlap))
+                    .Select(c => c.PersonId!.Value)
+                    .Distinct()
+                    .Order()
+                    .ToList()))
+            .Where(segment => segment.People.Count > 0)
+            .ToList();
     }
 }
