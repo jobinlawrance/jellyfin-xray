@@ -34,7 +34,12 @@ jobs:
           sudo apt-get install -y jellyfin-ffmpeg7
           echo /usr/lib/jellyfin-ffmpeg >> "$GITHUB_PATH"
       - run: dotnet test tests/XRay.Core.Tests
-      - run: ./package.sh
+      - name: Package
+        run: |
+          page="https://github.com/$GITHUB_REPOSITORY/releases"
+          version=$(sed -n 's:.*<BaseVersion>\(.*\)</BaseVersion>.*:\1:p' Directory.Build.props)
+          curl -fsSL --retry 3 "$page/latest/download/manifest.json" -o "$RUNNER_TEMP/previous.json"
+          ./package.sh "$page/download/v$version" "$RUNNER_TEMP/previous.json"
       - name: Check the tag matches the version
         if: github.ref_type == 'tag'
         run: grep -q "<BaseVersion>${GITHUB_REF_NAME#v}</BaseVersion>" Directory.Build.props

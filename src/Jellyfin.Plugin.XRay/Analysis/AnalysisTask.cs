@@ -1,8 +1,10 @@
+using System.Globalization;
 using Jellyfin.Plugin.XRay.Configuration;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Net;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
@@ -18,6 +20,7 @@ public class AnalysisTask(
     CastFinder castFinder,
     ResultStore store,
     PlaybackThrottle throttle,
+    AnalysisStatus status,
     IMediaEncoder encoder,
     IServerConfigurationManager serverConfiguration,
     IHttpClientFactory httpClientFactory,
@@ -36,6 +39,9 @@ public class AnalysisTask(
 
     public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
+        // Jellyfin shows no progress at all until the first report.
+        progress.Report(0);
+        status.Prepare("Looking for titles to analyse");
         var settings = Plugin.Settings;
         var titles = new List<BaseItem>();
         foreach (var item in queue.Titles(settings.LibraryIds))
@@ -49,9 +55,11 @@ public class AnalysisTask(
         logger.LogInformation("{Count} titles to analyse", titles.Count);
         if (titles.Count == 0)
         {
+            status.Prepare("Nothing new to analyse");
             return;
         }
 
+        status.Prepare("Preparing face recognition. The first run downloads up to 420 MB", titles.Count);
         var renderNode = settings.UseGpu ? FindRenderNode() : null;
         using var analyzer = await CreateAnalyzerAsync(settings, renderNode, cancellationToken).ConfigureAwait(false);
         var ffmpeg = new FfmpegOptions { FfmpegPath = encoder.EncoderPath, FfprobePath = encoder.ProbePath, VaapiDevice = renderNode };
@@ -59,17 +67,28 @@ public class AnalysisTask(
         for (var i = 0; i < titles.Count; i++)
         {
             var done = i;
-            await AnalyzeAsync(
+            status.StartTitle(Describe(titles[i]), analyzer.UsesGpu);
+            var outcome = await AnalyzeAsync(
                 pipeline,
                 titles[i],
-                new Progress<double>(value => progress.Report(100 * (done + value) / titles.Count)),
+                new Progress<double>(value =>
+                {
+                    status.Report(value);
+                    progress.Report(100 * (done + value) / titles.Count);
+                }),
                 cancellationToken).ConfigureAwait(false);
+            status.EndTitle(outcome);
         }
 
         progress.Report(100);
     }
 
-    private async Task AnalyzeAsync(XRayPipeline pipeline, BaseItem item, IProgress<double> progress, CancellationToken cancellationToken)
+    private static string Describe(BaseItem item)
+        => item is Episode episode
+            ? string.Create(CultureInfo.InvariantCulture, $"{episode.SeriesName} S{episode.ParentIndexNumber:00}E{episode.IndexNumber:00}")
+            : item.Name;
+
+    private async Task<TitleOutcome> AnalyzeAsync(XRayPipeline pipeline, BaseItem item, IProgress<double> progress, CancellationToken cancellationToken)
     {
         try
         {
@@ -77,16 +96,18 @@ public class AnalysisTask(
             if (cast.All(member => member.Portraits.Count == 0))
             {
                 logger.LogInformation("Skipping {Name}: its cast has no portraits yet", item.Name);
-                return;
+                return TitleOutcome.Skipped;
             }
 
             var document = await pipeline.AnalyzeAsync(new AnalysisRequest(item.Path, cast, []), progress, cancellationToken).ConfigureAwait(false);
             await store.SaveAsync(item, document, cancellationToken).ConfigureAwait(false);
+            return TitleOutcome.Finished;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // One bad file must not stop the rest of the library.
             logger.LogError(ex, "Could not analyse {Path}", item.Path);
+            return TitleOutcome.Failed;
         }
     }
 

@@ -12,6 +12,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
         serviceCollection.AddSingleton<ResultStore>();
+        serviceCollection.AddSingleton<AnalysisStatus>();
         serviceCollection.AddSingleton<CastFinder>();
         serviceCollection.AddSingleton<AnalysisQueue>();
         serviceCollection.AddSingleton<PlaybackThrottle>();

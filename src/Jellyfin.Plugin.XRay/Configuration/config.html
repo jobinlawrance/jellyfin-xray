@@ -14,8 +14,13 @@
           <label><input is="emby-checkbox" type="checkbox" id="XRayUseGpu" /><span>Use the GPU when possible</span></label>
           <div class="fieldDescription checkboxFieldDescription">Works with Intel GPUs on Linux and downloads about 130 MB the first time. Anything the GPU can't do runs on the CPU.</div>
         </div>
-        <p>Analysis runs every night at 2:00. To start it now or change the time, open Scheduled Tasks and find "Analyse titles for X-Ray". The first run downloads about 290 MB of face models, which are for non-commercial use only.</p>
         <button is="emby-button" type="submit" class="raised button-submit block emby-button"><span>Save</span></button>
+        <h2>Analysis</h2>
+        <p>Runs every night at 2:00, which you can change under Scheduled Tasks. The first run downloads about 290 MB of face models, which are for non-commercial use only.</p>
+        <button is="emby-button" type="button" id="XRayRun" class="raised block emby-button"><span></span></button>
+        <progress id="XRayProgress" max="100" style="width:100%" aria-label="Analysis progress" hidden></progress>
+        <p id="XRayStatus" role="status"></p>
+        <p id="XRayDetail"></p>
       </form>
     </div>
   </div>
@@ -23,7 +28,79 @@
     (function () {
       var pluginId = '4ad3cb05-0b52-4a3c-93a5-6f0f1a0c7f0e';
       var page = document.querySelector('#XRayConfigPage');
+      var runButton = page.querySelector('#XRayRun');
+      var status = page.querySelector('#XRayStatus');
+      var detail = page.querySelector('#XRayDetail');
+      var bar = page.querySelector('#XRayProgress');
+      var task = null;
+      var timer = 0;
+
+      function save() {
+        return ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+          config.LibraryIds = Array.from(page.querySelectorAll('#XRayLibraries input:checked'), function (box) { return box.value; });
+          config.UseGpu = page.querySelector('#XRayUseGpu').checked;
+          return ApiClient.updatePluginConfiguration(pluginId, config);
+        });
+      }
+
+      function count(run) {
+        var parts = [run.Finished + ' of ' + run.Total + ' titles analysed'];
+        if (run.Skipped) parts.push(run.Skipped + ' skipped because the cast has no photos');
+        if (run.Failed) parts.push(run.Failed + ' failed (see the Jellyfin log)');
+        return parts.join(', ') + '.';
+      }
+
+      function describe(run) {
+        var last = task.LastExecutionResult;
+        if (task.State === 'Running') {
+          if (!run.Title) return (run.Stage || 'Moving to the next title') + '...';
+          return 'Analysing ' + run.Title + ': ' + Math.floor(run.TitleProgress * 100) + '% (title ' +
+            (run.Finished + run.Skipped + run.Failed + 1) + ' of ' + run.Total + ', using the ' + (run.UsesGpu ? 'GPU' : 'CPU') + ')';
+        }
+        if (task.State === 'Cancelling') return 'Stopping. Finished titles are kept.';
+        if (!last) return 'Has not run yet.';
+        var ended = new Date(last.EndTimeUtc).toLocaleString();
+        if (last.Status === 'Completed') return 'Last finished ' + ended + '.';
+        if (last.Status === 'Failed') return 'Failed ' + ended + '. The Jellyfin log has the details.';
+        return 'Stopped ' + ended + '. Finished titles are kept.';
+      }
+
+      function refresh() {
+        clearTimeout(timer);
+        return Promise.all([ApiClient.getScheduledTasks(), ApiClient.getJSON(ApiClient.getUrl('XRay/Status'))]).then(function (results) {
+          var tasks = results[0];
+          var run = results[1];
+          task = tasks.find(function (t) { return t.Key === 'XRayAnalysis'; });
+          runButton.querySelector('span').textContent = task.State === 'Idle' ? 'Save and analyse now' : 'Stop analysis';
+          runButton.disabled = task.State === 'Cancelling';
+          var running = task.State !== 'Idle';
+          bar.hidden = !running;
+          if (run.Title) bar.value = task.CurrentProgressPercentage || 0; else bar.removeAttribute('value');
+          status.textContent = describe(run);
+          detail.textContent = run.Total && (running ? run.Title : true) ? count(run) + (running ? ' You can leave this page.' : '') : running ? '' : run.Stage;
+        }).catch(function () {
+          status.textContent = 'Could not read the analysis status.';
+        }).then(function () {
+          clearTimeout(timer);
+          if (page.isConnected && !page.classList.contains('hide')) timer = setTimeout(refresh, 2000);
+        });
+      }
+
+      runButton.addEventListener('click', function () {
+        if (!task) return;
+        var starting = task.State === 'Idle';
+        if (starting && !page.querySelector('#XRayLibraries input:checked')) {
+          Dashboard.alert('Choose at least one library first.');
+          return;
+        }
+        runButton.disabled = true;
+        (starting ? save().then(function () { return ApiClient.startScheduledTask(task.Id); }) : ApiClient.stopScheduledTask(task.Id))
+          .catch(function () { Dashboard.alert(starting ? 'The analysis could not be started.' : 'The analysis could not be stopped.'); })
+          .then(refresh);
+      });
+      page.addEventListener('pagehide', function () { clearTimeout(timer); });
       page.addEventListener('pageshow', function () {
+        refresh();
         Dashboard.showLoadingMsg();
         Promise.all([ApiClient.getPluginConfiguration(pluginId), ApiClient.getVirtualFolders()]).then(function (results) {
           var config = results[0];
@@ -52,11 +129,7 @@
       page.querySelector('#XRayConfigForm').addEventListener('submit', function (event) {
         event.preventDefault();
         Dashboard.showLoadingMsg();
-        ApiClient.getPluginConfiguration(pluginId).then(function (config) {
-          config.LibraryIds = Array.from(page.querySelectorAll('#XRayLibraries input:checked'), function (box) { return box.value; });
-          config.UseGpu = page.querySelector('#XRayUseGpu').checked;
-          return ApiClient.updatePluginConfiguration(pluginId, config);
-        }).then(Dashboard.processPluginConfigurationUpdateResult);
+        save().then(Dashboard.processPluginConfigurationUpdateResult);
       });
     })();
   </script>

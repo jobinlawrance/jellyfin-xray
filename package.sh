@@ -1,13 +1,17 @@
 #!/bin/sh
 # Builds the plugin for each supported Jellyfin version into dist/jellyfin-<version>/, ready to copy into Jellyfin's
 # plugins folder. Also writes the zips and the manifest.json that Jellyfin installs from.
-# Usage: package.sh [address the zips will be downloaded from]
+# Usage: package.sh [address the zips will be downloaded from] [manifest of the previous release]
+# Versions in the previous manifest are kept, so that an older one can still be installed from Jellyfin.
 set -eu
 cd "$(dirname "$0")"
 base=$(sed -n 's:.*<BaseVersion>\(.*\)</BaseVersion>.*:\1:p' Directory.Build.props)
 address=${1:-https://github.com/jobinlawrance/jellyfin-xray/releases/download/v$base}
+previous=${2:-}
 dotnet build src/Jellyfin.Plugin.XRay -c Release
 rm -rf dist
+mkdir dist
+[ -z "$previous" ] || cp "$previous" dist/manifest.json
 
 package() { # <.NET version> <plugin version> <Jellyfin series> <oldest Jellyfin version it works on>
     out="dist/jellyfin-$3/X-Ray_$2"
@@ -39,6 +43,8 @@ with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
 
 manifest = pathlib.Path("dist/manifest.json")
 plugins = json.loads(manifest.read_text()) if manifest.exists() else [{**about, "versions": []}]
+plugins[0].update(about)
+plugins[0]["versions"] = [v for v in plugins[0]["versions"] if v["version"] != version]
 plugins[0]["versions"].insert(0, {
     "version": version,
     "changelog": "See the release notes on GitHub.",

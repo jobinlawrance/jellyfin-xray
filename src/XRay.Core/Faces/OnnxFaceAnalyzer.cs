@@ -35,9 +35,12 @@ public sealed class OnnxFaceAnalyzer : IFaceAnalyzer, IDisposable
             _options.AppendExecutionProvider(OrtEnv.Instance(), [gpu], new Dictionary<string, string>());
         }
 
+        UsesGpu = gpu is not null;
         _detector = new ScrfdDetector(models.Detector, _options);
         _embedder = new ArcFaceEmbedder(models.Embedder, _options);
     }
+
+    public bool UsesGpu { get; }
 
     /// <summary>Faces narrower than this many pixels are too small to recognise and are dropped.</summary>
     public float MinFaceWidth { get; init; } = 28;

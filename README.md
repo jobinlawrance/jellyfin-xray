@@ -12,9 +12,9 @@ Needs Jellyfin 12.4 or 10.11.11 on 64-bit Intel/AMD Linux.
 1. In Jellyfin, add the repository `https://www.iamparadox.dev/jellyfin/plugins/manifest.json` and install
    **File Transformation**. X-Ray uses it to add its panel to the web player.
 2. Add the repository `https://github.com/jobinlawrance/jellyfin-xray/releases/latest/download/manifest.json` and
-   install **X-Ray**.
+   install **X-Ray**. Jellyfin 12 lists plugins you have not installed under **Available**.
 3. Restart Jellyfin, open **Dashboard > Plugins > X-Ray** and choose the libraries to analyse.
-4. Analysis runs at 2:00 every night, or start **Analyse titles for X-Ray** under Scheduled Tasks.
+4. Click **Save and analyse now**, or wait: analysis also runs at 2:00 every night.
 
 To build it yourself instead, run `./package.sh` (needs the .NET 9 and .NET 10 SDKs, Node.js and Python 3) and copy the
 `X-Ray_<version>` folder for your server from `dist/` into Jellyfin's `plugins` folder.

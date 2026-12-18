@@ -1,5 +1,6 @@
 using System.Reflection;
 using Jellyfin.Plugin.XRay.Analysis;
+using MediaBrowser.Common.Api;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
@@ -19,7 +20,7 @@ public sealed record XRayResponse(IReadOnlyList<PersonResponse> People, IReadOnl
 
 [ApiController]
 [Route("XRay")]
-public class XRayController(ILibraryManager libraryManager, ResultStore store) : ControllerBase
+public class XRayController(ILibraryManager libraryManager, ResultStore store, AnalysisStatus status) : ControllerBase
 {
     /// <summary>Who is in each scene of a title.</summary>
     [HttpGet("Items/{itemId}")]
@@ -40,6 +41,12 @@ public class XRayController(ILibraryManager libraryManager, ResultStore store) :
             document.People.Select(p => new PersonResponse(p.JellyfinId, p.Name, p.Role)).ToList(),
             Timeline.Build(document, Plugin.Settings.MinConfidence).Select(s => new SceneResponse(s.Start, s.End, s.People)).ToList());
     }
+
+    /// <summary>What the analysis is doing. Admins only, since it names titles.</summary>
+    [HttpGet("Status")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<AnalysisSnapshot> GetStatus() => status.Current;
 
     /// <summary>The overlay script. Public, like the rest of the web client: it holds no data.</summary>
     [HttpGet("client.js")]
