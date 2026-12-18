@@ -1,0 +1,65 @@
+# Jellyfin X-Ray plugin
+
+Prime Video–style X-Ray for Jellyfin: shows which actors are on screen and when, for movies and TV episodes, computed locally on the Jellyfin server.
+
+Design whiteboard (source of the decisions below): https://claude.ai/artifact/AfTaQboeKBR7Ftyxn3rkbP
+
+## Tech stack
+
+- **Plugin (required C#):** `net9.0` class library targeting **Jellyfin 10.11 only**, referencing `Jellyfin.Controller` / `Jellyfin.Model` NuGet packages.
+  - Scheduled tasks, plugin configuration, API controllers.
+  - Cast data via `ILibraryManager.GetPeople(item)`.
+  - Frames via Jellyfin's bundled ffmpeg (run as a process; `scdet` filter for shot detection; HW decode where available).
+  - Inference via `Microsoft.ML.OnnxRuntime` (CPU by default).
+  - Images via SkiaSharp (already shipped with Jellyfin).
+  - Clustering (agglomerative or Chinese Whispers) and Hungarian assignment hand-written; no ML framework.
+- **Web UI (TypeScript):** overlay and correction page bundled with esbuild/Vite, embedded in the plugin DLL, injected into jellyfin-web via the File Transformation / JavaScript Injector plugin.
+- **GPU sidecar (optional):** ASP.NET service sharing the pipeline class library with the plugin, using `OnnxRuntime.Gpu`. **Its own API** (not Immich-compatible). Plugin setting: "external ML endpoint".
+- **v2 central database:** separate service, Go + Postgres (pgx). Not part of v1.
+
+Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay` (plugin), `XRay.Sidecar` (ASP.NET), `web/` (TypeScript overlay + correction page).
+
+## Pipeline (per movie or episode, scheduled task)
+
+1. Split into shots (ffmpeg `scdet`).
+2. Sample a few frames per shot (not blindly every second).
+3. Detect + embed faces: InsightFace SCRFD + ArcFace (`buffalo_l`), ONNX. Non-commercial model licence is accepted. Models are **downloaded on first run**, not bundled.
+4. Track faces within shots and cluster across the title (~15–40 identities).
+5. **Label clusters against this title's cast only** (closed set, not open celebrity recognition). Billing order as prior; Hungarian assignment.
+6. Corrections: **any user can suggest, admins approve**; one fix relabels a whole cluster.
+7. Write X-Ray JSON: segments → TMDB person IDs.
+
+### Cast and reference images
+
+- **Jellyfin first:** cast, roles, billing order, TMDB person IDs, one primary headshot per person, episode guest stars.
+- **TMDB fallback:** only for what Jellyfin lacks, i.e. extra portraits (`/person/{id}/images`) and tagged stills (`/person/{id}/tagged_images`), fetched only for low-confidence clusters, then cached.
+- **TMDB key:** reuse a key the admin entered in the TMDb plugin if that plugin is installed; otherwise ask during plugin setup. Do **not** borrow Jellyfin's compiled-in TMDB key.
+
+## v1 scope and behaviour
+
+- Movies **and** TV. TV: match each episode against series regulars + that episode's guest stars; skip intro/recap segments (e.g. from Intro Skipper).
+- Libraries are opted in by admins (they exclude animation, documentaries, home videos, etc.). No genre auto-skip.
+- Backfill order: **newly added first, then recently watched / in progress**.
+- **Throttle** analysis while anyone is streaming or transcoding.
+- Store results **next to the media**; fall back to the plugin data folder if the media is read-only (warn the admin).
+- File replaced or multiple versions: **align old data by audio fingerprint (Chromaprint); re-run if alignment confidence is low**.
+- Unmatched / low-confidence faces are **hidden** from viewers.
+- Per-item JSON exposed via a plugin API controller.
+- **Web overlay only.** Do not add chapters or subtitle tracks for viewers, and never touch existing chapters or subtitles. A generated subtitle track is allowed **only as a development/debug aid**.
+- Native clients (Android TV, Fire TV, Infuse, Swiftfin) get nothing in v1, which is accepted.
+
+## Distribution and licence
+
+- Code licence: **GPL-3.0**.
+- Ship from our own plugin repository manifest first; apply to the official catalog once stable.
+
+## Still open
+
+- Overlay behaviour: on pause only, always on, or a toggle; anything beyond cast in v1 (deciding later).
+- v2: brand name (separate from RavenCloak, hosted independently), server authentication, how the database is seeded.
+
+## v2 notes (not now)
+
+- Key on TMDB ID + duration; align timestamps with Chromaprint or shot signatures.
+- Upload metadata only: `{tmdb_id, segment, person_id, confidence}`. Never face images or embeddings.
+- Trust via submission counts, agreement voting, admin-corrected entries weighted higher.

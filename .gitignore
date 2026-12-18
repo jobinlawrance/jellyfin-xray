@@ -1,0 +1,10 @@
+bin/
+obj/
+dist/
+node_modules/
+TestResults/
+*.user
+.vs/
+.idea/
+# Model weights are downloaded on first run, never committed
+*.onnx
