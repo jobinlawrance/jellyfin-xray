@@ -9,15 +9,16 @@ Design whiteboard (source of the decisions below): https://claude.ai/artifact/Af
 - **Plugin (required C#):** `net9.0` class library targeting **Jellyfin 10.11 only**, referencing `Jellyfin.Controller` / `Jellyfin.Model` NuGet packages.
   - Scheduled tasks, plugin configuration, API controllers.
   - Cast data via `ILibraryManager.GetPeople(item)`.
-  - Frames via Jellyfin's bundled ffmpeg (run as a process; `scdet` filter for shot detection; HW decode where available).
-  - Inference via `Microsoft.ML.OnnxRuntime` (CPU by default).
+  - Frames via Jellyfin's bundled ffmpeg (run as a process; `scdet` filter for shot detection). With HW decode, scale on the GPU too: copying full-size frames back is slower than software decoding.
+  - Inference via `Microsoft.ML.OnnxRuntime`, in-process. **Use the GPU when a usable one is found, otherwise fall back to the CPU.**
+  - GPU support is part of the plugin. Intel works today (VAAPI + OpenVINO execution provider; Jellyfin's Docker image already has the driver). The OpenVINO library (~130 MB) is **downloaded on first use**, not bundled. NVIDIA and AMD are untested.
   - Images via SkiaSharp (already shipped with Jellyfin).
   - Clustering (agglomerative or Chinese Whispers) and Hungarian assignment hand-written; no ML framework.
 - **Web UI (TypeScript):** overlay and correction page bundled with esbuild/Vite, embedded in the plugin DLL, injected into jellyfin-web via the File Transformation / JavaScript Injector plugin.
-- **GPU sidecar (optional):** ASP.NET service sharing the pipeline class library with the plugin, using `OnnxRuntime.Gpu`. **Its own API** (not Immich-compatible). Plugin setting: "external ML endpoint".
+- **GPU sidecar (not in v1):** only useful when the GPU is in a different machine from Jellyfin. If needed later: ASP.NET service sharing the pipeline class library, with **its own API** (not Immich-compatible) and an "external ML endpoint" plugin setting.
 - **v2 central database:** separate service, Go + Postgres (pgx). Not part of v1.
 
-Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay` (plugin), `XRay.Sidecar` (ASP.NET), `web/` (TypeScript overlay + correction page).
+Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay` (plugin), `web/` (TypeScript overlay + correction page).
 
 ## Pipeline (per movie or episode, scheduled task)
 
