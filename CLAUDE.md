@@ -57,7 +57,7 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 
 ## Still open
 
-- Overlay behaviour: on pause only, always on, or a toggle; anything beyond cast in v1 (deciding later).
+- Anything beyond cast in v1 (deciding later). Overlay behaviour is decided: shown on pause and whenever the player controls are visible.
 - v2: brand name (separate from RavenCloak, hosted independently), server authentication, how the database is seeded.
 
 ## v2 notes (not now)

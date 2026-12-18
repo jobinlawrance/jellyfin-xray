@@ -2,9 +2,23 @@
 
 Shows which actors are on screen, and when, for movies and TV episodes. Everything is computed locally.
 
-**Status:** the core analysis works and runs from the command line. The Jellyfin plugin has not been started.
+**Status:** early. The plugin analyses films and episodes and shows who is in the current scene in Jellyfin's web player.
+Correcting wrong names is not built yet. Other apps (Android TV, Infuse, Swiftfin) show nothing.
 
-## Try it on a file
+## Install the plugin
+
+Needs Jellyfin 10.11.11 on 64-bit Intel/AMD Linux.
+
+1. In Jellyfin, add the repository `https://www.iamparadox.dev/jellyfin/plugins/manifest.json` and install
+   **File Transformation**. X-Ray uses it to add its panel to the web player.
+2. Run `./package.sh` (needs the .NET 9 SDK, Node.js and Python 3) and copy the folder `dist/X-Ray_<version>` into
+   Jellyfin's `plugins` folder. The Jellyfin user must be able to read it.
+3. Restart Jellyfin, open **Dashboard > Plugins > X-Ray** and choose the libraries to analyse.
+4. Analysis runs at 2:00 every night, or start **Analyse titles for X-Ray** under Scheduled Tasks.
+
+Results are saved beside each video as `<name>.xray.json`, or in Jellyfin's data folder if the media is read-only.
+
+## Try it on a file without Jellyfin
 
 Needs the .NET 9 SDK and ffmpeg 7 or newer.
 
