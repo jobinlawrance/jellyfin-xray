@@ -22,7 +22,7 @@
     <ProjectReference Include="../XRay.Core/XRay.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Configuration/config.html" />
+    <EmbeddedResource Include="Configuration/*.html" />
     <WebSource Include="$(WebFolder)/src/**" />
   </ItemGroup>
   <Target Name="BuildWeb" BeforeTargets="DispatchToInnerBuilds;AssignTargetPaths" Inputs="@(WebSource);$(WebFolder)/package.json" Outputs="$(WebFolder)/dist/client.js">

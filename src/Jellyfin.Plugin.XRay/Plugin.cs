@@ -25,5 +25,15 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     public override Guid Id => new("4ad3cb05-0b52-4a3c-93a5-6f0f1a0c7f0e");
 
     public IEnumerable<PluginPageInfo> GetPages() =>
-        [new PluginPageInfo { Name = Name, EmbeddedResourcePath = $"{typeof(Plugin).Namespace}.Configuration.config.html" }];
+    [
+        new PluginPageInfo { Name = Name, EmbeddedResourcePath = $"{typeof(Plugin).Namespace}.Configuration.config.html" },
+        new PluginPageInfo
+        {
+            Name = "XRayProgress",
+            DisplayName = Name,
+            EmbeddedResourcePath = $"{typeof(Plugin).Namespace}.Configuration.progress.html",
+            EnableInMainMenu = true,
+            MenuIcon = "face"
+        }
+    ];
 }

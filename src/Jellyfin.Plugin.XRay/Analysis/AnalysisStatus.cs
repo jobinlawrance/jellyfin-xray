@@ -1,67 +1,16 @@
+using XRay.Core;
+using XRay.Core.Faces;
+
 namespace Jellyfin.Plugin.XRay.Analysis;
 
-/// <summary>What the analysis is doing, for the settings page. Also keeps the outcome of the last run.</summary>
-public class AnalysisStatus
+public enum AnalysisStage
 {
-    private readonly Lock _lock = new();
-    private string _stage = string.Empty;
-    private string? _title;
-    private bool _usesGpu;
-    private int _total;
-    private int _finished;
-    private int _skipped;
-    private int _failed;
-    private double _titleProgress;
-
-    public AnalysisSnapshot Current
-    {
-        get
-        {
-            lock (_lock)
-            {
-                return new AnalysisSnapshot(_stage, _title, _titleProgress, _total, _finished, _skipped, _failed, _usesGpu);
-            }
-        }
-    }
-
-    /// <summary>Begins a new run, or the next step of getting one ready.</summary>
-    public void Prepare(string stage, int total = 0)
-    {
-        lock (_lock)
-        {
-            (_stage, _title, _total, _finished, _skipped, _failed, _titleProgress) = (stage, null, total, 0, 0, 0, 0);
-        }
-    }
-
-    public void StartTitle(string title, bool usesGpu)
-    {
-        lock (_lock)
-        {
-            (_stage, _title, _usesGpu, _titleProgress) = (string.Empty, title, usesGpu, 0);
-        }
-    }
-
-    public void Report(double titleProgress)
-    {
-        lock (_lock)
-        {
-            _titleProgress = titleProgress;
-        }
-    }
-
-    public void EndTitle(TitleOutcome outcome)
-    {
-        lock (_lock)
-        {
-            _ = outcome switch
-            {
-                TitleOutcome.Finished => _finished++,
-                TitleOutcome.Skipped => _skipped++,
-                _ => _failed++
-            };
-            (_title, _titleProgress) = (null, 0);
-        }
-    }
+    Idle,
+    FindingTitles,
+    Downloading,
+    LoadingModels,
+    FindingCuts,
+    RecognisingFaces
 }
 
 public enum TitleOutcome
@@ -73,16 +22,116 @@ public enum TitleOutcome
     Failed
 }
 
-/// <param name="Stage">What is happening before the first title; empty afterwards.</param>
-/// <param name="Title">The title being analysed, if any.</param>
-/// <param name="TitleProgress">How far through that title, from 0 to 1.</param>
-/// <param name="Total">Titles in this run.</param>
-public sealed record AnalysisSnapshot(
-    string Stage,
-    string? Title,
-    double TitleProgress,
-    int Total,
-    int Finished,
-    int Skipped,
-    int Failed,
-    bool UsesGpu);
+/// <param name="Seconds">How long it took.</param>
+public sealed record TitleResult(string Title, TitleOutcome Outcome, double Seconds, DateTime EndedUtc);
+
+/// <summary>What the analysis is doing now, and what the current or last run has done.</summary>
+public sealed record AnalysisSnapshot
+{
+    public AnalysisStage Stage { get; init; }
+
+    public DownloadProgress? Download { get; init; }
+
+    public bool UsesGpu { get; init; }
+
+    public string? Title { get; init; }
+
+    /// <summary>How far through the current title, from 0 to 1.</summary>
+    public double TitleProgress { get; init; }
+
+    public DateTime? TitleStartedUtc { get; init; }
+
+    /// <summary>Titles in this run.</summary>
+    public int Total { get; init; }
+
+    public int Finished { get; init; }
+
+    public int Skipped { get; init; }
+
+    public int Failed { get; init; }
+
+    /// <summary>The next few titles.</summary>
+    public IReadOnlyList<string> Next { get; init; } = [];
+
+    /// <summary>The latest results, newest first.</summary>
+    public IReadOnlyList<TitleResult> Results { get; init; } = [];
+}
+
+/// <summary>Keeps the <see cref="AnalysisSnapshot"/> shown on the progress page. Forgotten when the server restarts.</summary>
+public class AnalysisStatus
+{
+    private const int MaxNext = 5;
+    private const int MaxResults = 50;
+    private readonly Lock _lock = new();
+    private IReadOnlyList<string> _titles = [];
+    private AnalysisSnapshot _current = new();
+
+    public AnalysisSnapshot Current
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _current;
+            }
+        }
+    }
+
+    public void BeginRun() => Update(_ => new AnalysisSnapshot { Stage = AnalysisStage.FindingTitles });
+
+    public void SetTitles(IReadOnlyList<string> titles) => Update(s =>
+    {
+        _titles = titles;
+        return s with { Total = titles.Count, Next = titles.Take(MaxNext).ToList(), Stage = AnalysisStage.LoadingModels };
+    });
+
+    public void ReportDownload(DownloadProgress download) => Update(s => s with
+    {
+        Download = download,
+
+        // Checking and loading the models follows, and takes a few seconds.
+        Stage = download.Received == download.Size ? AnalysisStage.LoadingModels : AnalysisStage.Downloading
+    });
+
+    public void BeginTitle(int index, bool usesGpu) => Update(s => s with
+    {
+        Stage = AnalysisStage.FindingCuts,
+        Download = null,
+        UsesGpu = usesGpu,
+        Title = _titles[index],
+        TitleProgress = 0,
+        TitleStartedUtc = DateTime.UtcNow,
+        Next = _titles.Skip(index + 1).Take(MaxNext).ToList()
+    });
+
+    public void ReportTitle(double progress) => Update(s => s.Title is null ? s : s with
+    {
+        TitleProgress = progress,
+        Stage = progress < XRayPipeline.ShotShare ? AnalysisStage.FindingCuts : AnalysisStage.RecognisingFaces
+    });
+
+    public void EndTitle(TitleOutcome outcome) => Update(s =>
+    {
+        var now = DateTime.UtcNow;
+        var result = new TitleResult(s.Title!, outcome, (now - s.TitleStartedUtc!.Value).TotalSeconds, now);
+        return s with
+        {
+            Title = null,
+            Finished = s.Finished + (outcome == TitleOutcome.Finished ? 1 : 0),
+            Skipped = s.Skipped + (outcome == TitleOutcome.Skipped ? 1 : 0),
+            Failed = s.Failed + (outcome == TitleOutcome.Failed ? 1 : 0),
+            Results = s.Results.Prepend(result).Take(MaxResults).ToList()
+        };
+    });
+
+    /// <summary>Ends the run, whether it finished, failed or was stopped.</summary>
+    public void EndRun() => Update(s => s with { Stage = AnalysisStage.Idle, Title = null, Download = null, Next = [] });
+
+    private void Update(Func<AnalysisSnapshot, AnalysisSnapshot> change)
+    {
+        lock (_lock)
+        {
+            _current = change(_current);
+        }
+    }
+}

@@ -41,7 +41,24 @@ public class AnalysisTask(
     {
         // Jellyfin shows no progress at all until the first report.
         progress.Report(0);
-        status.Prepare("Looking for titles to analyse");
+        status.BeginRun();
+        try
+        {
+            await RunAsync(progress, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            status.EndRun();
+        }
+    }
+
+    private static string Describe(BaseItem item)
+        => item is Episode episode
+            ? string.Create(CultureInfo.InvariantCulture, $"{episode.SeriesName} S{episode.ParentIndexNumber:00}E{episode.IndexNumber:00}")
+            : item.Name;
+
+    private async Task RunAsync(IProgress<double> progress, CancellationToken cancellationToken)
+    {
         var settings = Plugin.Settings;
         var titles = new List<BaseItem>();
         foreach (var item in queue.Titles(settings.LibraryIds))
@@ -55,11 +72,10 @@ public class AnalysisTask(
         logger.LogInformation("{Count} titles to analyse", titles.Count);
         if (titles.Count == 0)
         {
-            status.Prepare("Nothing new to analyse");
             return;
         }
 
-        status.Prepare("Preparing face recognition. The first run downloads up to 420 MB", titles.Count);
+        status.SetTitles(titles.Select(Describe).ToList());
         var renderNode = settings.UseGpu ? FindRenderNode() : null;
         using var analyzer = await CreateAnalyzerAsync(settings, renderNode, cancellationToken).ConfigureAwait(false);
         var ffmpeg = new FfmpegOptions { FfmpegPath = encoder.EncoderPath, FfprobePath = encoder.ProbePath, VaapiDevice = renderNode };
@@ -67,13 +83,13 @@ public class AnalysisTask(
         for (var i = 0; i < titles.Count; i++)
         {
             var done = i;
-            status.StartTitle(Describe(titles[i]), analyzer.UsesGpu);
+            status.BeginTitle(i, analyzer.UsesGpu);
             var outcome = await AnalyzeAsync(
                 pipeline,
                 titles[i],
                 new Progress<double>(value =>
                 {
-                    status.Report(value);
+                    status.ReportTitle(value);
                     progress.Report(100 * (done + value) / titles.Count);
                 }),
                 cancellationToken).ConfigureAwait(false);
@@ -82,11 +98,6 @@ public class AnalysisTask(
 
         progress.Report(100);
     }
-
-    private static string Describe(BaseItem item)
-        => item is Episode episode
-            ? string.Create(CultureInfo.InvariantCulture, $"{episode.SeriesName} S{episode.ParentIndexNumber:00}E{episode.IndexNumber:00}")
-            : item.Name;
 
     private async Task<TitleOutcome> AnalyzeAsync(XRayPipeline pipeline, BaseItem item, IProgress<double> progress, CancellationToken cancellationToken)
     {
@@ -116,7 +127,8 @@ public class AnalysisTask(
         var folder = Path.Combine(serverConfiguration.ApplicationPaths.DataPath, "xray", "models");
         var http = httpClientFactory.CreateClient(NamedClient.Default);
         http.Timeout = Timeout.InfiniteTimeSpan;
-        var models = await new ModelStore(folder, http, logger).EnsureAsync(cancellationToken).ConfigureAwait(false);
+        var downloads = new DownloadReporter(status);
+        var models = await new ModelStore(folder, http, logger, downloads).EnsureAsync(cancellationToken).ConfigureAwait(false);
         if (!settings.UseGpu || renderNode is null || !OpenVinoStore.IsSupported)
         {
             return new OnnxFaceAnalyzer(models);
@@ -124,7 +136,7 @@ public class AnalysisTask(
 
         try
         {
-            var library = await new OpenVinoStore(folder, http, logger).EnsureAsync(cancellationToken).ConfigureAwait(false);
+            var library = await new OpenVinoStore(folder, http, logger, downloads).EnsureAsync(cancellationToken).ConfigureAwait(false);
             return OnnxFaceAnalyzer.CreateOnGpu(models, library, logger);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
@@ -147,5 +159,11 @@ public class AnalysisTask(
         return new[] { encoding.VaapiDevice, encoding.QsvDevice }
             .Concat(Directory.GetFiles(Devices, "renderD*").Order())
             .FirstOrDefault(File.Exists);
+    }
+
+    /// <summary>Unlike <see cref="Progress{T}"/>, reports in order.</summary>
+    private sealed class DownloadReporter(AnalysisStatus status) : IProgress<DownloadProgress>
+    {
+        public void Report(DownloadProgress value) => status.ReportDownload(value);
     }
 }

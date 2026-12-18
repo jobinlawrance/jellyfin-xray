@@ -9,7 +9,7 @@ namespace XRay.Core.Faces;
 /// Downloads Intel's OpenVINO provider for ONNX Runtime on first use. It is far larger than everything else put
 /// together and only helps on machines with an Intel GPU.
 /// </summary>
-public sealed class OpenVinoStore(string directory, HttpClient http, ILogger logger)
+public sealed class OpenVinoStore(string directory, HttpClient http, ILogger logger, IProgress<DownloadProgress>? progress = null)
 {
     private const string Version = "1.9.0";
     private const string PackageUrl = $"https://api.nuget.org/v3-flatcontainer/intel.ml.onnxruntime.ep.openvino/{Version}/intel.ml.onnxruntime.ep.openvino.{Version}.nupkg";
@@ -35,12 +35,7 @@ public sealed class OpenVinoStore(string directory, HttpClient http, ILogger log
         var unpacked = installed + ".tmp";
         try
         {
-            using (var response = await http.GetAsync(PackageUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
-            {
-                response.EnsureSuccessStatusCode();
-                await using var target = File.Create(package);
-                await response.Content.CopyToAsync(target, cancellationToken).ConfigureAwait(false);
-            }
+            await Download.ToFileAsync(http, PackageUrl, package, "Intel GPU support", progress, cancellationToken).ConfigureAwait(false);
 
             await using (var stream = File.OpenRead(package))
             {

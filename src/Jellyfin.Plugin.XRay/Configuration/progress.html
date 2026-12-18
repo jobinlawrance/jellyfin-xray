@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html>
+<body>
+<div id="XRayProgressPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-button,emby-linkbutton">
+  <style>
+    #XRayProgressPage progress{width:100%;height:.6em;accent-color:#00a4dc}
+    #XRayProgressPage table{width:100%;border-collapse:collapse}
+    #XRayProgressPage td,#XRayProgressPage th{text-align:left;padding:.5em .8em .5em 0;border-bottom:1px solid rgba(128,128,128,.3)}
+  </style>
+  <div data-role="content">
+    <div class="content-primary">
+      <h1>X-Ray</h1>
+      <h2 id="XRayNow" role="status"></h2>
+      <progress id="XRayBar" max="1" aria-label="Current step"></progress>
+      <p id="XRayDetail"></p>
+      <p id="XRayCount"></p>
+      <button is="emby-button" type="button" id="XRayToggle" class="raised block emby-button"><span></span></button>
+      <p><a is="emby-linkbutton" class="button-link emby-button" href="#/configurationpage?name=X-Ray">Settings</a></p>
+      <div id="XRayNextSection"><h2>Up next</h2><ul id="XRayNext"></ul></div>
+      <div id="XRayResultsSection"><h2>Done</h2>
+        <table><thead><tr><th>Title</th><th>Result</th><th>Took</th><th>Finished</th></tr></thead><tbody id="XRayResults"></tbody></table>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var page = document.querySelector('#XRayProgressPage');
+      var find = function (id) { return page.querySelector('#' + id); };
+      var button = find('XRayToggle');
+      var task = null;
+      var timer = 0;
+      var outcomes = { Finished: 'Analysed', Skipped: 'Skipped: the cast has no photos', Failed: 'Failed: see the Jellyfin log' };
+
+      function megabytes(bytes) { return Math.round(bytes / 1e6) + ' MB'; }
+
+      function time(seconds) {
+        seconds = Math.max(0, Math.round(seconds));
+        return seconds < 60 ? seconds + ' s' : Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s';
+      }
+
+      // Returns a heading, a line of detail, and how full the bar is (null while that is unknown).
+      function describe(run) {
+        switch (run.Stage) {
+          case 'FindingTitles': return ['Looking for titles to analyse', '', null];
+          case 'Downloading':
+            return ['Downloading ' + run.Download.Name,
+              megabytes(run.Download.Received) + (run.Download.Size ? ' of ' + megabytes(run.Download.Size) : '') + '. This only happens once.',
+              run.Download.Size ? run.Download.Received / run.Download.Size : null];
+          case 'LoadingModels': return ['Getting face recognition ready', '', null];
+          default:
+            if (!run.Title) return ['Moving to the next title', '', null];
+            return ['Analysing ' + run.Title,
+              Math.floor(run.TitleProgress * 100) + '%. ' +
+              (run.Stage === 'FindingCuts' ? 'Step 1 of 2: finding where shots change' : 'Step 2 of 2: recognising faces') +
+              ', using the ' + (run.UsesGpu ? 'GPU' : 'CPU') + '. Running for ' + time((Date.now() - Date.parse(run.TitleStartedUtc)) / 1000) + '.',
+              run.TitleProgress];
+        }
+      }
+
+      function idleText() {
+        var last = task.LastExecutionResult;
+        if (!last) return 'Not run yet';
+        var ended = new Date(last.EndTimeUtc).toLocaleString();
+        return last.Status === 'Completed' ? 'Last finished ' + ended
+          : last.Status === 'Failed' ? 'Failed ' + ended + '. See the Jellyfin log'
+          : 'Stopped ' + ended;
+      }
+
+      function show(run) {
+        var idle = task.State === 'Idle';
+        var now = idle ? [idleText(), '', null] : describe(run);
+        find('XRayNow').textContent = task.State === 'Cancelling' ? 'Stopping' : now[0];
+        find('XRayDetail').textContent = now[1];
+        var bar = find('XRayBar');
+        bar.hidden = idle;
+        if (now[2] === null) bar.removeAttribute('value'); else bar.value = now[2];
+
+        var done = run.Finished + run.Skipped + run.Failed;
+        var count = run.Total ? done + ' of ' + run.Total + ' titles done' : idle && task.LastExecutionResult ? 'There was nothing new to analyse.' : '';
+        if (run.Skipped) count += ', ' + run.Skipped + ' skipped';
+        if (run.Failed) count += ', ' + run.Failed + ' failed';
+        find('XRayCount').textContent = count;
+        button.querySelector('span').textContent = idle ? 'Analyse now' : 'Stop';
+        button.disabled = task.State === 'Cancelling';
+
+        find('XRayNextSection').hidden = !run.Next.length;
+        find('XRayNext').replaceChildren.apply(find('XRayNext'), run.Next.map(function (title) {
+          var item = document.createElement('li');
+          item.textContent = title;
+          return item;
+        }));
+        find('XRayResultsSection').hidden = !run.Results.length;
+        find('XRayResults').replaceChildren.apply(find('XRayResults'), run.Results.map(function (result) {
+          var row = document.createElement('tr');
+          [result.Title, outcomes[result.Outcome], time(result.Seconds), new Date(result.EndedUtc).toLocaleTimeString()].forEach(function (text) {
+            var cell = document.createElement('td');
+            cell.textContent = text;
+            row.append(cell);
+          });
+          return row;
+        }));
+      }
+
+      function refresh() {
+        clearTimeout(timer);
+        return Promise.all([ApiClient.getScheduledTasks(), ApiClient.getJSON(ApiClient.getUrl('XRay/Status'))]).then(function (results) {
+          task = results[0].find(function (t) { return t.Key === 'XRayAnalysis'; });
+          show(results[1]);
+        }).catch(function () {
+          find('XRayNow').textContent = 'Could not read the progress. Trying again';
+        }).then(function () {
+          clearTimeout(timer);
+          if (page.isConnected && !page.classList.contains('hide')) timer = setTimeout(refresh, 1500);
+        });
+      }
+
+      button.addEventListener('click', function () {
+        if (!task) return;
+        var starting = task.State === 'Idle';
+        button.disabled = true;
+        (starting ? ApiClient.startScheduledTask(task.Id) : ApiClient.stopScheduledTask(task.Id))
+          .catch(function () { Dashboard.alert(starting ? 'The analysis could not be started.' : 'The analysis could not be stopped.'); })
+          .then(refresh);
+      });
+      page.addEventListener('pagehide', function () { clearTimeout(timer); });
+      page.addEventListener('pageshow', refresh);
+    })();
+  </script>
+</div>
+</body>
+</html>

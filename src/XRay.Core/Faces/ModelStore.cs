@@ -10,7 +10,7 @@ public sealed record ModelPaths(string Detector, string Embedder);
 /// Downloads InsightFace's <c>buffalo_l</c> models on first use. Their licence is non-commercial, so they are
 /// never bundled.
 /// </summary>
-public sealed class ModelStore(string directory, HttpClient http, ILogger logger)
+public sealed class ModelStore(string directory, HttpClient http, ILogger logger, IProgress<DownloadProgress>? progress = null)
 {
     private const string PackageUrl = "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip";
     private const string DetectorFile = "det_10g.onnx";
@@ -56,12 +56,7 @@ public sealed class ModelStore(string directory, HttpClient http, ILogger logger
         var package = Path.Combine(directory, "buffalo_l.zip.tmp");
         try
         {
-            using (var response = await http.GetAsync(PackageUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
-            {
-                response.EnsureSuccessStatusCode();
-                await using var target = File.Create(package);
-                await response.Content.CopyToAsync(target, cancellationToken).ConfigureAwait(false);
-            }
+            await Download.ToFileAsync(http, PackageUrl, package, "face models", progress, cancellationToken).ConfigureAwait(false);
 
             using var archive = ZipFile.OpenRead(package);
             foreach (var (file, hash) in _hashes)

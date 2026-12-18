@@ -27,8 +27,8 @@ public interface IWorkThrottle
 /// <summary>Works out who is on screen, and when, for one title.</summary>
 public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, ILogger logger, IWorkThrottle? throttle = null)
 {
-    // Shot detection is one cheap decode; the rest of the time goes on faces.
-    private const double ShotShare = 0.25;
+    /// <summary>The part of the reported progress spent finding shots, before any faces are looked at.</summary>
+    public const double ShotShare = 0.25;
     private const int MaxThumbnails = 10;
 
     /// <summary>Width frames are scaled to. Wider keeps smaller faces but costs memory.</summary>
