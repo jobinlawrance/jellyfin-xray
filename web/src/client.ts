@@ -31,9 +31,14 @@ let itemId: string | undefined;
 let data: XRay | undefined;
 let shown: Scene | undefined;
 
+/** The player's controls. Jellyfin keeps the pages of titles played earlier, hidden, so only the current one counts. */
+function currentControls(): HTMLElement | null {
+    return document.querySelector<HTMLElement>('.page:not(.hide) .videoOsdBottom');
+}
+
 /** The player's favourite button is the one place the page names the title being played. */
 function playingItemId(): string | undefined {
-    return document.querySelector<HTMLElement>('.videoOsdBottom .btnUserRating[data-id]')?.dataset.id;
+    return currentControls()?.querySelector<HTMLElement>('.btnUserRating[data-id]')?.dataset.id;
 }
 
 async function load(id: string | undefined): Promise<void> {
@@ -111,7 +116,7 @@ function update(): void {
         // Only what is inside the full-screen element can be seen.
         const host = document.fullscreenElement ?? document.body;
         if (panel && panel.parentElement !== host) host.append(panel);
-        const controls = document.querySelector('.videoOsdBottom');
+        const controls = currentControls();
         const visible = video.paused || (controls !== null && !controls.classList.contains('videoOsdBottom-hidden'));
         panel?.classList.toggle('xray-visible', visible);
     } else {
