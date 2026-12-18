@@ -50,14 +50,14 @@ public sealed record XRayPerson(int Id, string Name, string? Role, string? TmdbI
 /// <param name="Id">Stable within the document.</param>
 /// <param name="PersonId">The matching <see cref="XRayPerson.Id"/>, or null if unidentified.</param>
 /// <param name="Similarity">Cosine similarity to the best portrait.</param>
-/// <param name="Thumbnail">Where to crop a picture of this person.</param>
+/// <param name="Thumbnails">Where to crop pictures of this person: clearest first, each from a different shot.</param>
 /// <param name="Appearances">When they are on screen.</param>
 public sealed record XRayCluster(
     int Id,
     int? PersonId,
     double Confidence,
     double Similarity,
-    XRayThumbnail Thumbnail,
+    IReadOnlyList<XRayThumbnail> Thumbnails,
     IReadOnlyList<TimeRange> Appearances);
 
 /// <summary>A face position; coordinates are fractions of the frame, so they hold at any resolution.</summary>

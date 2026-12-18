@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using XRay.Cli;
 using XRay.Core;
 using XRay.Core.Faces;
 using XRay.Core.Media;
@@ -9,7 +10,7 @@ using XRay.Core.Models;
 // Development tool: runs the pipeline on one file without a Jellyfin server.
 if (args.Length < 3)
 {
-    Console.Error.WriteLine("Usage: xray <video> <portraits-folder> <models-folder> [output.json]");
+    Console.Error.WriteLine("Usage: xray <video> <portraits-folder> <models-folder> [output-folder]");
     Console.Error.WriteLine("Portraits are named after the person. Prefix with a number for billing order: \"01 Cary Grant.jpg\".");
     return 2;
 }
@@ -38,12 +39,17 @@ foreach (var cluster in document.Clusters)
     var name = cluster.PersonId is { } id ? document.People[id].Name : "?";
     Console.WriteLine(string.Create(
         CultureInfo.InvariantCulture,
-        $"#{cluster.Id,-3} {name,-20} similarity {cluster.Similarity:F2}  confidence {cluster.Confidence:F2}  {cluster.Appearances.Sum(a => a.Duration),6:F1}s  best at {cluster.Thumbnail.Time:F1}s"));
+        $"#{cluster.Id,-3} {name,-20} similarity {cluster.Similarity:F2}  confidence {cluster.Confidence:F2}  {cluster.Appearances.Sum(a => a.Duration),6:F1}s  best at {cluster.Thumbnails[0].Time:F1}s"));
 }
 
 if (args.Length > 3)
 {
-    await File.WriteAllTextAsync(args[3], JsonSerializer.Serialize(document, XRayDocument.JsonOptions), cancellation.Token);
+    Directory.CreateDirectory(args[3]);
+    var json = JsonSerializer.Serialize(document, XRayDocument.JsonOptions);
+    await File.WriteAllTextAsync(Path.Combine(args[3], "xray.json"), json, cancellation.Token);
+    var report = Path.Combine(args[3], "report.html");
+    await File.WriteAllTextAsync(report, await HtmlReport.CreateAsync(args[0], document, cancellation.Token), cancellation.Token);
+    Console.WriteLine($"Report: {Path.GetFullPath(report)}");
 }
 
 return 0;

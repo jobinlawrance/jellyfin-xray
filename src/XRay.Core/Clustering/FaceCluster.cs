@@ -27,8 +27,8 @@ public sealed class FaceCluster
 
     public double ScreenTime { get; }
 
-    /// <summary>The clearest sighting, used as the thumbnail for corrections.</summary>
-    public FaceSighting Best => Tracks.Select(t => t.Best).MaxBy(s => s.Face.Quality);
+    /// <summary>The clearest sighting of each track, best first.</summary>
+    public IEnumerable<FaceSighting> BestSightings => Tracks.Select(t => t.Best).OrderByDescending(s => s.Face.Quality);
 
     /// <summary>True if both were seen in one frame, so they cannot be the same person.</summary>
     public bool SharesFrameWith(FaceCluster other) => _frames.Overlaps(other._frames);

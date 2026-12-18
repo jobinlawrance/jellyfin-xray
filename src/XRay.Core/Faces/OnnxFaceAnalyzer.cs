@@ -16,7 +16,10 @@ public sealed class OnnxFaceAnalyzer : IFaceAnalyzer, IDisposable
     {
         _options = new SessionOptions
         {
-            IntraOpNumThreads = threads > 0 ? threads : Math.Max(1, Environment.ProcessorCount / 2)
+            IntraOpNumThreads = threads > 0 ? threads : Math.Max(1, Environment.ProcessorCount / 2),
+
+            // The detector declares square outputs, so every widescreen frame would log harmless warnings.
+            LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR
         };
 
         // Idle worker threads spin by default, which would burn CPU that playback needs.

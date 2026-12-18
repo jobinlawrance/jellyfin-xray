@@ -29,6 +29,7 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
 {
     // Shot detection is one cheap decode; the rest of the time goes on faces.
     private const double ShotShare = 0.25;
+    private const int MaxThumbnails = 10;
 
     /// <summary>Width frames are scaled to. Wider keeps smaller faces but costs memory.</summary>
     public int FrameWidth { get; init; } = 1280;
@@ -76,19 +77,22 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
 
     private static XRayCluster Describe(int id, FaceCluster cluster, ClusterLabel? label, int width, int height)
     {
-        var (point, face) = cluster.Best;
-        var thumbnail = new XRayThumbnail(
-            point.Time,
-            Math.Round(face.Box.Left / width, 4),
-            Math.Round(face.Box.Top / height, 4),
-            Math.Round(face.Box.Width / width, 4),
-            Math.Round(face.Box.Height / height, 4));
+        var thumbnails = cluster.BestSightings
+            .DistinctBy(s => s.Point.ShotIndex)
+            .Take(MaxThumbnails)
+            .Select(s => new XRayThumbnail(
+                s.Point.Time,
+                Math.Round(s.Face.Box.Left / width, 4),
+                Math.Round(s.Face.Box.Top / height, 4),
+                Math.Round(s.Face.Box.Width / width, 4),
+                Math.Round(s.Face.Box.Height / height, 4)))
+            .ToList();
         return new XRayCluster(
             id,
             label?.CastIndex,
             Math.Round(label?.Confidence ?? 0, 3),
             Math.Round(label?.Similarity ?? 0, 3),
-            thumbnail,
+            thumbnails,
             cluster.Appearances.Select(a => new TimeRange(Math.Round(a.Start, 3), Math.Round(a.End, 3))).ToList());
     }
 
@@ -109,7 +113,8 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             var started = Stopwatch.GetTimestamp();
             var faces = await analyzer.AnalyzeAsync(frame, cancellationToken).ConfigureAwait(false);
             tracker.Add(point, faces.Where(f => f.Quality >= MinFaceQuality).ToList());
-            progress?.Report(ShotShare + ((1 - ShotShare) * ++done / plan.Points.Count));
+            done++;
+            progress?.Report(ShotShare + ((1 - ShotShare) * done / plan.Points.Count));
             if (throttle is not null)
             {
                 await throttle.PauseAsync(Stopwatch.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);

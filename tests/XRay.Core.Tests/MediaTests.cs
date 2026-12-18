@@ -105,7 +105,6 @@ public class MediaTests
     [Fact]
     public void Timeline_HidesUncertainPeopleAndBridgesShortGaps()
     {
-        var thumbnail = new XRayThumbnail(0, 0, 0, 0, 0);
         var document = new XRayDocument
         {
             GeneratedAt = default,
@@ -114,10 +113,10 @@ public class MediaTests
             People = [],
             Clusters =
             [
-                new(0, 7, 0.9, 0.6, thumbnail, [new(0, 10), new(12, 20)]),
-                new(1, 8, 0.9, 0.6, thumbnail, [new(15, 30)]),
-                new(2, 9, 0.1, 0.2, thumbnail, [new(0, 30)]),
-                new(3, null, 0, 0, thumbnail, [new(0, 30)])
+                new(0, 7, 0.9, 0.6, [], [new(0, 10), new(12, 20)]),
+                new(1, 8, 0.9, 0.6, [], [new(15, 30)]),
+                new(2, 9, 0.1, 0.2, [], [new(0, 30)]),
+                new(3, null, 0, 0, [], [new(0, 30)])
             ]
         };
 
