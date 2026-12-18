@@ -1,0 +1,64 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using XRay.Core.Media;
+
+namespace XRay.Core.Models;
+
+/// <summary>The saved result for one media file.</summary>
+public sealed record XRayDocument
+{
+    /// <summary>Raised whenever older files can no longer be read.</summary>
+    public const int CurrentVersion = 1;
+
+    public static JsonSerializerOptions JsonOptions { get; } = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    public int Version { get; init; } = CurrentVersion;
+
+    public required DateTimeOffset GeneratedAt { get; init; }
+
+    public required double Duration { get; init; }
+
+    /// <summary>Identifies the exact file analysed, so a replacement is noticed.</summary>
+    public required MediaFingerprint Media { get; init; }
+
+    /// <summary>The cast that clusters were matched against, in billing order.</summary>
+    public required IReadOnlyList<XRayPerson> People { get; init; }
+
+    /// <summary>Everyone found, named or not. Corrections work on these.</summary>
+    public required IReadOnlyList<XRayCluster> Clusters { get; init; }
+}
+
+/// <summary>Size and modification time of a media file.</summary>
+public sealed record MediaFingerprint(long Size, DateTime ModifiedUtc)
+{
+    public static MediaFingerprint Of(string path)
+    {
+        var file = new FileInfo(path);
+        return new MediaFingerprint(file.Length, file.LastWriteTimeUtc);
+    }
+}
+
+/// <param name="Id">Key used within the document.</param>
+/// <param name="TmdbId">TMDB person ID, when known.</param>
+/// <param name="JellyfinId">Jellyfin person item ID, when known.</param>
+public sealed record XRayPerson(int Id, string Name, string? Role, string? TmdbId, string? JellyfinId);
+
+/// <param name="Id">Stable within the document.</param>
+/// <param name="PersonId">The matching <see cref="XRayPerson.Id"/>, or null if unidentified.</param>
+/// <param name="Similarity">Cosine similarity to the best portrait.</param>
+/// <param name="Thumbnail">Where to crop a picture of this person.</param>
+/// <param name="Appearances">When they are on screen.</param>
+public sealed record XRayCluster(
+    int Id,
+    int? PersonId,
+    double Confidence,
+    double Similarity,
+    XRayThumbnail Thumbnail,
+    IReadOnlyList<TimeRange> Appearances);
+
+/// <summary>A face position; coordinates are fractions of the frame, so they hold at any resolution.</summary>
+public sealed record XRayThumbnail(double Time, double Left, double Top, double Width, double Height);

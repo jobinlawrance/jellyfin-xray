@@ -1,0 +1,166 @@
+using System.Diagnostics;
+using Microsoft.Extensions.Logging;
+using XRay.Core.Clustering;
+using XRay.Core.Faces;
+using XRay.Core.Imaging;
+using XRay.Core.Labelling;
+using XRay.Core.Media;
+using XRay.Core.Models;
+
+namespace XRay.Core;
+
+/// <summary>A cast member with paths to their portrait images.</summary>
+public sealed record CastMember(string Name, string? Role, string? TmdbId, string? JellyfinId, IReadOnlyList<string> Portraits);
+
+/// <param name="MediaPath">The video file.</param>
+/// <param name="Cast">This title's cast in billing order, including an episode's guest stars.</param>
+/// <param name="Skip">Ranges to ignore, such as intros and recaps.</param>
+public sealed record AnalysisRequest(string MediaPath, IReadOnlyList<CastMember> Cast, IReadOnlyList<TimeRange> Skip);
+
+/// <summary>Lets the host slow the pipeline down while the server is busy.</summary>
+public interface IWorkThrottle
+{
+    /// <summary>Called after each frame with the time it took; returns when the next may start.</summary>
+    Task PauseAsync(TimeSpan lastWork, CancellationToken cancellationToken);
+}
+
+/// <summary>Works out who is on screen, and when, for one title.</summary>
+public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, ILogger logger, IWorkThrottle? throttle = null)
+{
+    // Shot detection is one cheap decode; the rest of the time goes on faces.
+    private const double ShotShare = 0.25;
+
+    /// <summary>Width frames are scaled to. Wider keeps smaller faces but costs memory.</summary>
+    public int FrameWidth { get; init; } = 1280;
+
+    /// <summary>Faces whose raw vector is shorter than this are too unclear to identify anyone.</summary>
+    public float MinFaceQuality { get; init; } = 10;
+
+    public async Task<XRayDocument> AnalyzeAsync(
+        AnalysisRequest request,
+        IProgress<double>? progress,
+        CancellationToken cancellationToken)
+    {
+        var fingerprint = MediaFingerprint.Of(request.MediaPath);
+        var references = await EmbedCastAsync(request.Cast, cancellationToken).ConfigureAwait(false);
+        var video = await VideoInfo.ProbeAsync(ffmpeg, request.MediaPath, cancellationToken).ConfigureAwait(false);
+
+        var shotProgress = progress is null ? null : new InlineProgress(value => progress.Report(value * ShotShare));
+        var shots = await new ShotDetector(ffmpeg)
+            .DetectAsync(request.MediaPath, video.Duration, shotProgress, cancellationToken)
+            .ConfigureAwait(false);
+        var plan = SamplePlan.Create(shots, skip: request.Skip);
+        logger.LogInformation("{Path}: {Shots} shots, {Samples} frames to analyse", request.MediaPath, shots.Count, plan.Points.Count);
+
+        var (width, height) = video.FitWidth(FrameWidth);
+        var tracks = await TrackFacesAsync(request.MediaPath, plan, width, height, progress, cancellationToken).ConfigureAwait(false);
+        var clusters = new TrackClusterer().Cluster(tracks);
+        var labels = new CastLabeller().Label(clusters, references);
+        logger.LogInformation(
+            "{Path}: {Tracks} face tracks in {Clusters} clusters, {Named} of them named",
+            request.MediaPath,
+            tracks.Count,
+            clusters.Count,
+            labels.Count(l => l is not null));
+
+        progress?.Report(1);
+        return new XRayDocument
+        {
+            GeneratedAt = DateTimeOffset.UtcNow,
+            Duration = video.Duration,
+            Media = fingerprint,
+            People = request.Cast.Select((p, i) => new XRayPerson(i, p.Name, p.Role, p.TmdbId, p.JellyfinId)).ToList(),
+            Clusters = clusters.Select((cluster, i) => Describe(i, cluster, labels[i], width, height)).ToList()
+        };
+    }
+
+    private static XRayCluster Describe(int id, FaceCluster cluster, ClusterLabel? label, int width, int height)
+    {
+        var (point, face) = cluster.Best;
+        var thumbnail = new XRayThumbnail(
+            point.Time,
+            Math.Round(face.Box.Left / width, 4),
+            Math.Round(face.Box.Top / height, 4),
+            Math.Round(face.Box.Width / width, 4),
+            Math.Round(face.Box.Height / height, 4));
+        return new XRayCluster(
+            id,
+            label?.CastIndex,
+            Math.Round(label?.Confidence ?? 0, 3),
+            Math.Round(label?.Similarity ?? 0, 3),
+            thumbnail,
+            cluster.Appearances.Select(a => new TimeRange(Math.Round(a.Start, 3), Math.Round(a.End, 3))).ToList());
+    }
+
+    private async Task<IReadOnlyList<FaceTrack>> TrackFacesAsync(
+        string mediaPath,
+        SamplePlan plan,
+        int width,
+        int height,
+        IProgress<double>? progress,
+        CancellationToken cancellationToken)
+    {
+        var tracker = new FaceTracker();
+        var done = 0;
+        await foreach (var (point, frame) in new FrameSampler(ffmpeg)
+            .ReadAsync(mediaPath, plan, width, height, cancellationToken)
+            .ConfigureAwait(false))
+        {
+            var started = Stopwatch.GetTimestamp();
+            var faces = await analyzer.AnalyzeAsync(frame, cancellationToken).ConfigureAwait(false);
+            tracker.Add(point, faces.Where(f => f.Quality >= MinFaceQuality).ToList());
+            progress?.Report(ShotShare + ((1 - ShotShare) * ++done / plan.Points.Count));
+            if (throttle is not null)
+            {
+                await throttle.PauseAsync(Stopwatch.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        if (done < plan.Points.Count)
+        {
+            logger.LogWarning("{Path} ended early: got {Done} of {Planned} frames", mediaPath, done, plan.Points.Count);
+        }
+
+        return tracker.Complete();
+    }
+
+    private async Task<IReadOnlyList<CastReference>> EmbedCastAsync(IReadOnlyList<CastMember> cast, CancellationToken cancellationToken)
+    {
+        var references = new List<CastReference>();
+        for (var i = 0; i < cast.Count; i++)
+        {
+            var embeddings = new List<float[]>();
+            foreach (var path in cast[i].Portraits)
+            {
+                if (ImageLoader.Load(path) is not { } image)
+                {
+                    logger.LogWarning("Could not read the portrait of {Name} at {Path}", cast[i].Name, path);
+                    continue;
+                }
+
+                var faces = await analyzer.AnalyzeAsync(image, cancellationToken).ConfigureAwait(false);
+                if (faces.MaxBy(f => f.Box.Width * f.Box.Height) is { } face)
+                {
+                    embeddings.Add(face.Embedding);
+                }
+                else
+                {
+                    logger.LogDebug("No face found in the portrait of {Name}", cast[i].Name);
+                }
+            }
+
+            if (embeddings.Count > 0)
+            {
+                references.Add(new CastReference(i, embeddings));
+            }
+        }
+
+        return references;
+    }
+
+    /// <summary>Unlike <see cref="Progress{T}"/>, reports on the calling thread and so in order.</summary>
+    private sealed class InlineProgress(Action<double> report) : IProgress<double>
+    {
+        public void Report(double value) => report(value);
+    }
+}
