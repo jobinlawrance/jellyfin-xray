@@ -43,7 +43,8 @@ public class OverlayInjector(ILogger<OverlayInjector> logger) : IHostedService
         var payload = JsonSerializer.Serialize(new
         {
             id = Plugin.Instance!.Id,
-            fileNamePattern = "index\\.html$",
+            // Exactly the name, as other plugins give it: once any plugin does, File Transformation skips every pattern.
+            fileNamePattern = "index.html",
             callbackAssembly = typeof(OverlayInjector).Assembly.FullName,
             callbackClass = typeof(OverlayInjector).FullName,
             callbackMethod = nameof(AddScript)
