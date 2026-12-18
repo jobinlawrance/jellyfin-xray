@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
+using XRay.Core.Faces;
 using XRay.Core.Imaging;
 using XRay.Core.Media;
 using XRay.Core.Models;
@@ -78,6 +80,31 @@ public class MediaTests
     }
 
     [Fact]
+    public async Task Pipeline_StartsAgainOnTheCpuWhenGpuDecodingFails()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"xray test {Guid.NewGuid():N}.mp4");
+        try
+        {
+            using (var process = Process.Start("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=24:d=4", "-pix_fmt", "yuv420p", path]))
+            {
+                await process.WaitForExitAsync();
+                Assert.Equal(0, process.ExitCode);
+            }
+
+            var analyzer = new CountingAnalyzer();
+            var pipeline = new XRayPipeline(analyzer, new FfmpegOptions { VaapiDevice = "/nonexistent" }, NullLogger.Instance);
+
+            await pipeline.AnalyzeAsync(new AnalysisRequest(path, [], []), null, default);
+
+            Assert.Equal(2, analyzer.Frames);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task Ffmpeg_ReportsUnreadableFiles()
         => await Assert.ThrowsAsync<InvalidDataException>(
             () => new ShotDetector(new FfmpegOptions()).DetectAsync("/nonexistent.mkv", 10, null, default));
@@ -123,5 +150,16 @@ public class MediaTests
         var segments = Timeline.Build(document, 0.4);
 
         Assert.Equal([(0, 15, "7"), (15, 20, "7,8"), (20, 30, "8")], segments.Select(s => (s.Start, s.End, string.Join(',', s.People))));
+    }
+
+    private sealed class CountingAnalyzer : IFaceAnalyzer
+    {
+        public int Frames { get; private set; }
+
+        public Task<IReadOnlyList<DetectedFace>> AnalyzeAsync(RgbFrame frame, CancellationToken cancellationToken)
+        {
+            Frames++;
+            return Task.FromResult<IReadOnlyList<DetectedFace>>([]);
+        }
     }
 }

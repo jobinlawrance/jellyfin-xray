@@ -17,6 +17,9 @@ Needs the .NET 9 SDK and ffmpeg 7 or newer.
    ```
 
    The first run downloads about 290 MB of face models into the models folder.
+   An Intel GPU is used for video and face recognition when there is one (Linux, with the `intel-media-va-driver` and
+   `intel-opencl-icd` drivers that Jellyfin's Docker image already includes). Anything the GPU can't handle falls back
+   to the CPU. Add `--cpu` to turn the GPU off.
 3. Open `report.html` in the output folder. Each row is one detected person, and every picture in a row should be the
    same face. Grey rows would be hidden from viewers. `xray.json` holds the raw result.
 
