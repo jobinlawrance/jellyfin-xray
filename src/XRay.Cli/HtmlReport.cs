@@ -27,7 +27,7 @@ internal static class HtmlReport
             .Append(Style)
             .Append("</style><h1>")
             .Append(WebUtility.HtmlEncode(Path.GetFileName(mediaPath)))
-            .Append("</h1><h2>Scenes</h2><p>What viewers would see: everyone in the scene, for the whole scene.</p>");
+            .Append("</h1><h2>Scenes</h2><p>What viewers would see: everyone in the scene, until shortly after they leave.</p>");
         await AppendScenesAsync(html, mediaPath, document, cancellationToken);
         html.Append("<h2>People</h2><p>Every picture in a row should be the same person. Grey rows would be hidden from viewers.</p>");
 

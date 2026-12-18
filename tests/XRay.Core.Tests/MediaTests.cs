@@ -157,7 +157,7 @@ public class MediaTests
     }
 
     [Fact]
-    public void Timeline_ListsEveryoneForTheWholeSceneAndHidesUncertainPeople()
+    public void Timeline_ListsPeopleFromWhenTheyAppearAndHidesUncertainOnes()
     {
         var document = new XRayDocument
         {
@@ -177,7 +177,26 @@ public class MediaTests
 
         var segments = Timeline.Build(document, 0.4);
 
-        Assert.Equal([(0, 20, "7,8"), (20, 40, "8")], segments.Select(s => (s.Start, s.End, string.Join(',', s.People))));
+        Assert.Equal([(0, 15, "7"), (15, 20, "7,8"), (20, 40, "8")], segments.Select(s => (s.Start, s.End, string.Join(',', s.People))));
+    }
+
+    [Fact]
+    public void Timeline_KeepsPeopleThroughCutawaysButNotLongAfterTheyLeave()
+    {
+        var document = new XRayDocument
+        {
+            GeneratedAt = default,
+            Duration = 300,
+            Media = new MediaFingerprint(1, default),
+            People = [],
+            Scenes = [new(0, 200), new(200, 300)],
+            Clusters = [new(0, 7, 0.9, 0.6, [], [new(10, 20), new(60, 70), new(130, 140), new(190, 195)])]
+        };
+
+        var segments = Timeline.Build(document, 0.4);
+
+        // Away for 40 s, then for 60 s, then for 50 s; the last hold stops where the scene does.
+        Assert.Equal([(10, 85), (130, 155), (190, 200)], segments.Select(s => (s.Start, s.End)));
     }
 
     private sealed class CountingAnalyzer : IFaceAnalyzer

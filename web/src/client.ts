@@ -93,8 +93,10 @@ function render(scene: Scene, people: Person[]): void {
     heading.textContent = 'In this scene';
     const list = document.createElement('ul');
     list.append(...scene.People.flatMap(index => people[index] ?? []).map(describe));
+    // The list now changes within a scene, so leave it where the viewer scrolled to.
+    const scrolled = panel.scrollTop;
     panel.replaceChildren(heading, list);
-    panel.scrollTop = 0;
+    panel.scrollTop = scrolled;
 }
 
 function update(): void {

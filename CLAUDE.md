@@ -46,7 +46,7 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 - **Throttle** analysis while anyone is streaming or transcoding.
 - Store results **next to the media**; fall back to the plugin data folder if the media is read-only (warn the admin).
 - File replaced or multiple versions: **align old data by audio fingerprint (Chromaprint); re-run if alignment confidence is low**.
-- **List everyone in the current scene for the whole scene**, as close to Prime Video as possible, not just the faces visible at that instant.
+- **List everyone in the current scene**, as close to Prime Video as possible, not just the faces visible at that instant: from when they appear, through short cutaways (45 s), until about 15 s after they leave. Not for the whole scene: scenes run to minutes, so names lingered long after people left.
 - Unmatched / low-confidence faces are **hidden** from viewers.
 - Per-item JSON exposed via a plugin API controller.
 - **Web overlay only.** Do not add chapters or subtitle tracks for viewers, and never touch existing chapters or subtitles. A generated subtitle track is allowed **only as a development/debug aid**.
