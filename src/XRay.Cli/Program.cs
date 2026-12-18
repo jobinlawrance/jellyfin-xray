@@ -1,0 +1,60 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using XRay.Core;
+using XRay.Core.Faces;
+using XRay.Core.Media;
+using XRay.Core.Models;
+
+// Development tool: runs the pipeline on one file without a Jellyfin server.
+if (args.Length < 3)
+{
+    Console.Error.WriteLine("Usage: xray <video> <portraits-folder> <models-folder> [output.json]");
+    Console.Error.WriteLine("Portraits are named after the person. Prefix with a number for billing order: \"01 Cary Grant.jpg\".");
+    return 2;
+}
+
+using var cancellation = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    cancellation.Cancel();
+};
+
+var logger = new ConsoleLogger();
+using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+var models = await new ModelStore(args[2], http, logger).EnsureAsync(cancellation.Token);
+var cast = Directory.GetFiles(args[1], "*.jpg")
+    .Order(StringComparer.Ordinal)
+    .Select(path => new CastMember(Path.GetFileNameWithoutExtension(path).TrimStart("0123456789 ".ToCharArray()), null, null, null, [path]))
+    .ToList();
+
+using var analyzer = new OnnxFaceAnalyzer(models, Environment.ProcessorCount);
+var pipeline = new XRayPipeline(analyzer, new FfmpegOptions(), logger);
+var document = await pipeline.AnalyzeAsync(new AnalysisRequest(args[0], cast, []), null, cancellation.Token);
+
+foreach (var cluster in document.Clusters)
+{
+    var name = cluster.PersonId is { } id ? document.People[id].Name : "?";
+    Console.WriteLine(string.Create(
+        CultureInfo.InvariantCulture,
+        $"#{cluster.Id,-3} {name,-20} similarity {cluster.Similarity:F2}  confidence {cluster.Confidence:F2}  {cluster.Appearances.Sum(a => a.Duration),6:F1}s  best at {cluster.Thumbnail.Time:F1}s"));
+}
+
+if (args.Length > 3)
+{
+    await File.WriteAllTextAsync(args[3], JsonSerializer.Serialize(document, XRayDocument.JsonOptions), cancellation.Token);
+}
+
+return 0;
+
+internal sealed class ConsoleLogger : ILogger
+{
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        => Console.Error.WriteLine($"[{DateTime.Now:HH:mm:ss}] {logLevel}: {formatter(state, exception)}");
+}
