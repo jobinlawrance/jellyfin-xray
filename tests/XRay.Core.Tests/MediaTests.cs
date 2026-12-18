@@ -182,6 +182,12 @@ public class MediaTests
 
     private sealed class CountingAnalyzer : IFaceAnalyzer
     {
+        public bool UsesGpu => false;
+
+        public void Dispose()
+        {
+        }
+
         public int Frames { get; private set; }
 
         public Task<IReadOnlyList<DetectedFace>> AnalyzeAsync(RgbFrame frame, CancellationToken cancellationToken)

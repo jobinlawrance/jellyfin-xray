@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.Extensions.Logging;
 using XRay.Core.Imaging;
@@ -5,11 +6,23 @@ using XRay.Core.Imaging;
 namespace XRay.Core.Faces;
 
 /// <summary>Runs detection and embedding in this process, on the CPU or a GPU.</summary>
-public sealed class OnnxFaceAnalyzer : IFaceAnalyzer, IDisposable
+public sealed class OnnxFaceAnalyzer : IFaceAnalyzer
 {
     private readonly SessionOptions _options;
     private readonly ScrfdDetector _detector;
     private readonly ArcFaceEmbedder _embedder;
+
+    static OnnxFaceAnalyzer()
+    {
+        // ONNX Runtime reports usage to Microsoft unless told not to before it loads. .NET's own method for setting
+        // variables is not seen by native libraries.
+        if (OperatingSystem.IsLinux())
+        {
+            _ = SetVariable("ORT_DISABLE_TELEMETRY", "1", 1);
+        }
+
+        OrtEnv.Instance().DisableTelemetryEvents();
+    }
 
     /// <param name="models">Verified model files.</param>
     /// <param name="threads">Inference threads; 0 uses half the machine's cores.</param>
@@ -45,8 +58,11 @@ public sealed class OnnxFaceAnalyzer : IFaceAnalyzer, IDisposable
     /// <summary>Faces narrower than this many pixels are too small to recognise and are dropped.</summary>
     public float MinFaceWidth { get; init; } = 28;
 
-    /// <summary>Uses a GPU if the given execution provider library finds a working one, otherwise the CPU.</summary>
-    public static OnnxFaceAnalyzer CreateOnGpu(ModelPaths models, string providerLibrary, ILogger logger, int threads = 0)
+    /// <summary>
+    /// Uses a GPU if the given execution provider library finds a working one, otherwise returns null. A faulty driver
+    /// can crash the process, so anything that must stay up should use <see cref="GpuFaceAnalyzer"/>.
+    /// </summary>
+    public static OnnxFaceAnalyzer? TryCreateOnGpu(ModelPaths models, string providerLibrary, ILogger logger, int threads = 0)
     {
         OnnxFaceAnalyzer? analyzer = null;
         try
@@ -59,15 +75,15 @@ public sealed class OnnxFaceAnalyzer : IFaceAnalyzer, IDisposable
                 return analyzer;
             }
 
-            logger.LogWarning("No usable GPU found, recognising faces on the CPU");
+            logger.LogWarning("No usable GPU found");
         }
         catch (Exception ex) when (ex is OnnxRuntimeException or DllNotFoundException)
         {
             analyzer?.Dispose();
-            logger.LogWarning(ex, "The GPU could not run the face models, recognising faces on the CPU");
+            logger.LogWarning(ex, "The GPU could not run the face models");
         }
 
-        return new OnnxFaceAnalyzer(models, threads);
+        return null;
     }
 
     public Task<IReadOnlyList<DetectedFace>> AnalyzeAsync(RgbFrame frame, CancellationToken cancellationToken)
@@ -79,6 +95,9 @@ public sealed class OnnxFaceAnalyzer : IFaceAnalyzer, IDisposable
                 return _embedder.Embed(frame, faces);
             },
             cancellationToken);
+
+    [DllImport("libc", EntryPoint = "setenv")]
+    private static extern int SetVariable([MarshalAs(UnmanagedType.LPUTF8Str)] string name, [MarshalAs(UnmanagedType.LPUTF8Str)] string value, int overwrite);
 
     /// <summary>Runs both models once, so a driver that loads but cannot compute is caught before a title starts.</summary>
     private void WarmUp()

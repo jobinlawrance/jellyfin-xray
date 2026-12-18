@@ -122,7 +122,7 @@ public class AnalysisTask(
         }
     }
 
-    private async Task<OnnxFaceAnalyzer> CreateAnalyzerAsync(PluginConfiguration settings, string? renderNode, CancellationToken cancellationToken)
+    private async Task<IFaceAnalyzer> CreateAnalyzerAsync(PluginConfiguration settings, string? renderNode, CancellationToken cancellationToken)
     {
         var folder = Path.Combine(serverConfiguration.ApplicationPaths.DataPath, "xray", "models");
         var http = httpClientFactory.CreateClient(NamedClient.Default);
@@ -137,7 +137,8 @@ public class AnalysisTask(
         try
         {
             var library = await new OpenVinoStore(folder, http, logger, downloads).EnsureAsync(cancellationToken).ConfigureAwait(false);
-            return OnnxFaceAnalyzer.CreateOnGpu(models, library, logger);
+            var program = Path.Combine(Path.GetDirectoryName(typeof(Plugin).Assembly.Location)!, "xray-gpu");
+            return await GpuFaceAnalyzer.StartAsync(program, models, library, () => new OnnxFaceAnalyzer(models), logger, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         {

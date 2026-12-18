@@ -38,9 +38,8 @@ var cast = Directory.GetFiles(args[1])
     .ToList();
 
 var renderNode = useGpu && Directory.Exists("/dev/dri") ? Directory.GetFiles("/dev/dri", "renderD*").Order().FirstOrDefault() : null;
-using var analyzer = renderNode is null
-    ? new OnnxFaceAnalyzer(models, Environment.ProcessorCount)
-    : OnnxFaceAnalyzer.CreateOnGpu(models, OpenVINOEp.GetLibraryPath(), logger, Environment.ProcessorCount);
+using var analyzer = (renderNode is null ? null : OnnxFaceAnalyzer.TryCreateOnGpu(models, OpenVINOEp.GetLibraryPath(), logger, Environment.ProcessorCount))
+    ?? new OnnxFaceAnalyzer(models, Environment.ProcessorCount);
 var pipeline = new XRayPipeline(analyzer, new FfmpegOptions { VaapiDevice = renderNode }, logger);
 var started = Stopwatch.GetTimestamp();
 var document = await pipeline.AnalyzeAsync(new AnalysisRequest(args[0], cast, []), null, cancellation.Token);

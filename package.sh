@@ -9,6 +9,7 @@ base=$(sed -n 's:.*<BaseVersion>\(.*\)</BaseVersion>.*:\1:p' Directory.Build.pro
 address=${1:-https://github.com/jobinlawrance/jellyfin-xray/releases/download/v$base}
 previous=${2:-}
 dotnet build src/Jellyfin.Plugin.XRay -c Release
+dotnet publish src/XRay.GpuWorker -c Release
 rm -rf dist
 mkdir dist
 [ -z "$previous" ] || cp "$previous" dist/manifest.json
@@ -21,6 +22,7 @@ package() { # <.NET version> <plugin version> <Jellyfin series> <oldest Jellyfin
         libonnxruntime.so libonnxruntime_providers_shared.so; do
         cp "src/Jellyfin.Plugin.XRay/bin/Release/$1/linux-x64/$file" "$out/"
     done
+    cp src/XRay.GpuWorker/bin/Release/net10.0/linux-x64/publish/xray-gpu "$out/"
     python3 - "$out" "$2" "$4" "$address" <<'PY'
 import datetime, hashlib, json, pathlib, sys, zipfile
 

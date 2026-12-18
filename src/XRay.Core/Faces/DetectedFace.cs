@@ -32,8 +32,10 @@ public sealed record FaceCandidate(FaceBox Box, float Score, float[] Landmarks);
 /// <param name="Quality">Length of the raw ArcFace vector, which falls for blurred, tiny or turned-away faces.</param>
 public sealed record DetectedFace(FaceBox Box, float Score, float[] Embedding, float Quality);
 
-/// <summary>Finds and embeds every usable face in a frame. Implemented locally, and later by the GPU sidecar.</summary>
-public interface IFaceAnalyzer
+/// <summary>Finds and embeds every usable face in a frame.</summary>
+public interface IFaceAnalyzer : IDisposable
 {
+    bool UsesGpu { get; }
+
     Task<IReadOnlyList<DetectedFace>> AnalyzeAsync(Imaging.RgbFrame frame, CancellationToken cancellationToken);
 }
