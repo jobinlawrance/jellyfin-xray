@@ -1,35 +1,56 @@
 #!/bin/sh
-# Builds the plugin for each supported Jellyfin version into dist/jellyfin-<version>/X-Ray_<plugin version>/, ready to
-# copy into Jellyfin's plugins folder, and zips it.
+# Builds the plugin for each supported Jellyfin version into dist/jellyfin-<version>/, ready to copy into Jellyfin's
+# plugins folder. Also writes the zips and the manifest.json that Jellyfin installs from.
+# Usage: package.sh [address the zips will be downloaded from]
 set -eu
 cd "$(dirname "$0")"
-version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+base=$(sed -n 's:.*<BaseVersion>\(.*\)</BaseVersion>.*:\1:p' Directory.Build.props)
+address=${1:-https://github.com/jobinlawrance/jellyfin-xray/releases/download/v$base}
 dotnet build src/Jellyfin.Plugin.XRay -c Release
 rm -rf dist
 
-package() { # <.NET version> <Jellyfin series> <oldest Jellyfin version it works on>
-    out="dist/jellyfin-$2/X-Ray_$version"
+package() { # <.NET version> <plugin version> <Jellyfin series> <oldest Jellyfin version it works on>
+    out="dist/jellyfin-$3/X-Ray_$2"
     mkdir -p "$out"
     # An explicit list: shipping a second copy of anything the server provides breaks plugin loading.
     for file in Jellyfin.Plugin.XRay.dll XRay.Core.dll Microsoft.ML.OnnxRuntime.dll System.Numerics.Tensors.dll \
         libonnxruntime.so libonnxruntime_providers_shared.so; do
         cp "src/Jellyfin.Plugin.XRay/bin/Release/$1/linux-x64/$file" "$out/"
     done
-    cat > "$out/meta.json" <<JSON
-{
-  "guid": "4ad3cb05-0b52-4a3c-93a5-6f0f1a0c7f0e",
-  "name": "X-Ray",
-  "description": "Shows who is on screen, worked out on this server.",
-  "overview": "Prime Video-style X-Ray",
-  "owner": "jellyfin-xray",
-  "category": "General",
-  "version": "$version",
-  "targetAbi": "$3"
+    python3 - "$out" "$2" "$4" "$address" <<'PY'
+import datetime, hashlib, json, pathlib, sys, zipfile
+
+folder, version, abi, address = pathlib.Path(sys.argv[1]), *sys.argv[2:]
+about = {
+    "guid": "4ad3cb05-0b52-4a3c-93a5-6f0f1a0c7f0e",
+    "name": "X-Ray",
+    "description": "Shows who is in the current scene in the web player, worked out on this server. Needs the File Transformation plugin.",
+    "overview": "Shows who is in the current scene",
+    "owner": "jobinlawrance",
+    "category": "General",
 }
-JSON
-    (cd "$out" && python3 -m zipfile -c "../X-Ray_$version.zip" ./*)
+now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+(folder / "meta.json").write_text(json.dumps({**about, "version": version, "targetAbi": abi, "timestamp": now}, indent=2))
+
+package = pathlib.Path("dist") / f"x-ray_{version}.zip"
+with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
+    for file in sorted(folder.iterdir()):
+        archive.write(file, file.name)
+
+manifest = pathlib.Path("dist/manifest.json")
+plugins = json.loads(manifest.read_text()) if manifest.exists() else [{**about, "versions": []}]
+plugins[0]["versions"].insert(0, {
+    "version": version,
+    "changelog": "See the release notes on GitHub.",
+    "targetAbi": abi,
+    "sourceUrl": f"{address}/{package.name}",
+    "checksum": hashlib.md5(package.read_bytes()).hexdigest(),  # Jellyfin only supports MD5 here.
+    "timestamp": now,
+})
+manifest.write_text(json.dumps(plugins, indent=2))
+PY
     echo "Built $out"
 }
 
-package net9.0 10.11 10.11.11.0
-package net10.0 12 12.4.0.0
+package net9.0 "$base.9" 10.11 10.11.11.0
+package net10.0 "$base.10" 12 12.4.0.0

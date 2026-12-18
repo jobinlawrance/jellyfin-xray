@@ -4,6 +4,9 @@
     <TargetFrameworks>net9.0;net10.0</TargetFrameworks>
     <JellyfinVersion>10.11.11</JellyfinVersion>
     <JellyfinVersion Condition="'$(TargetFramework)' == 'net10.0'">12.4.0</JellyfinVersion>
+    <!-- The last number is the .NET version. A Jellyfin 12 server is offered both builds and takes the higher one. -->
+    <Version>$(BaseVersion).9</Version>
+    <Version Condition="'$(TargetFramework)' == 'net10.0'">$(BaseVersion).10</Version>
     <SkiaSharpVersion>3.116.1</SkiaSharpVersion>
     <SkiaSharpVersion Condition="'$(TargetFramework)' == 'net10.0'">3.119.4</SkiaSharpVersion>
     <EnableDynamicLoading>true</EnableDynamicLoading>

@@ -11,10 +11,13 @@ Needs Jellyfin 12.4 or 10.11.11 on 64-bit Intel/AMD Linux.
 
 1. In Jellyfin, add the repository `https://www.iamparadox.dev/jellyfin/plugins/manifest.json` and install
    **File Transformation**. X-Ray uses it to add its panel to the web player.
-2. Run `./package.sh` (needs the .NET 10 SDK, Node.js and Python 3) and copy the `X-Ray_<version>` folder from
-   `dist/jellyfin-12` or `dist/jellyfin-10.11` into Jellyfin's `plugins` folder. The Jellyfin user must be able to read it.
+2. Add the repository `https://github.com/jobinlawrance/jellyfin-xray/releases/latest/download/manifest.json` and
+   install **X-Ray**.
 3. Restart Jellyfin, open **Dashboard > Plugins > X-Ray** and choose the libraries to analyse.
 4. Analysis runs at 2:00 every night, or start **Analyse titles for X-Ray** under Scheduled Tasks.
+
+To build it yourself instead, run `./package.sh` (needs the .NET 9 and .NET 10 SDKs, Node.js and Python 3) and copy the
+`X-Ray_<version>` folder for your server from `dist/` into Jellyfin's `plugins` folder.
 
 Results are saved beside each video as `<name>.xray.json`, or in Jellyfin's data folder if the media is read-only.
 
@@ -50,6 +53,9 @@ Needs the .NET 9 and .NET 10 SDKs and ffmpeg 7 or newer.
 ## Development
 
 `dotnet test` runs the tests; they need ffmpeg on the path.
+
+To release, set `BaseVersion` in `Directory.Build.props`, commit, and push a matching tag such as `v0.1.0`. GitHub
+then builds both packages and the manifest that Jellyfin reads.
 
 ## Licence
 
