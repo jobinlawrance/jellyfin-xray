@@ -6,7 +6,7 @@ Design whiteboard (source of the decisions below): https://claude.ai/artifact/Af
 
 ## Tech stack
 
-- **Plugin (required C#):** `net9.0` class library targeting **Jellyfin 10.11 only**, referencing `Jellyfin.Controller` / `Jellyfin.Model` NuGet packages.
+- **Plugin (required C#):** class library targeting **Jellyfin 12 (`net10.0`, what the user runs: 12.4) and 10.11 (`net9.0`)**, one build each, referencing `Jellyfin.Controller` / `Jellyfin.Model` NuGet packages.
   - Scheduled tasks, plugin configuration, API controllers.
   - Cast data via `ILibraryManager.GetPeople(item)`.
   - Frames via Jellyfin's bundled ffmpeg (run as a process; `scdet` filter for shot detection). With HW decode, scale on the GPU too: copying full-size frames back is slower than software decoding.

@@ -1,5 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- One build per supported server: Jellyfin 10.11 (.NET 9) and Jellyfin 12 (.NET 10). -->
+    <TargetFrameworks>net9.0;net10.0</TargetFrameworks>
+    <JellyfinVersion>10.11.11</JellyfinVersion>
+    <JellyfinVersion Condition="'$(TargetFramework)' == 'net10.0'">12.4.0</JellyfinVersion>
+    <SkiaSharpVersion>3.116.1</SkiaSharpVersion>
+    <SkiaSharpVersion Condition="'$(TargetFramework)' == 'net10.0'">3.119.4</SkiaSharpVersion>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
@@ -8,16 +14,15 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <!-- The server supplies these at run time. -->
-    <PackageReference Include="Jellyfin.Controller" Version="10.11.11" ExcludeAssets="runtime" />
-    <PackageReference Include="SkiaSharp" Version="3.116.1" ExcludeAssets="runtime;native" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.11" ExcludeAssets="runtime" />
+    <PackageReference Include="Jellyfin.Controller" Version="$(JellyfinVersion)" ExcludeAssets="runtime" />
+    <PackageReference Include="SkiaSharp" Version="$(SkiaSharpVersion)" ExcludeAssets="runtime;native" />
     <ProjectReference Include="../XRay.Core/XRay.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Configuration/config.html" />
     <WebSource Include="$(WebFolder)/src/**" />
   </ItemGroup>
-  <Target Name="BuildWeb" BeforeTargets="AssignTargetPaths" Inputs="@(WebSource);$(WebFolder)/package.json" Outputs="$(WebFolder)/dist/client.js">
+  <Target Name="BuildWeb" BeforeTargets="DispatchToInnerBuilds;AssignTargetPaths" Inputs="@(WebSource);$(WebFolder)/package.json" Outputs="$(WebFolder)/dist/client.js">
     <Exec Command="npm ci --no-audit --no-fund" WorkingDirectory="$(WebFolder)" Condition="!Exists('$(WebFolder)/node_modules')" />
     <Exec Command="npm run build" WorkingDirectory="$(WebFolder)" />
   </Target>

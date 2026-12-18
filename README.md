@@ -7,12 +7,12 @@ Correcting wrong names is not built yet. Other apps (Android TV, Infuse, Swiftfi
 
 ## Install the plugin
 
-Needs Jellyfin 10.11.11 on 64-bit Intel/AMD Linux.
+Needs Jellyfin 12.4 or 10.11.11 on 64-bit Intel/AMD Linux.
 
 1. In Jellyfin, add the repository `https://www.iamparadox.dev/jellyfin/plugins/manifest.json` and install
    **File Transformation**. X-Ray uses it to add its panel to the web player.
-2. Run `./package.sh` (needs the .NET 9 SDK, Node.js and Python 3) and copy the folder `dist/X-Ray_<version>` into
-   Jellyfin's `plugins` folder. The Jellyfin user must be able to read it.
+2. Run `./package.sh` (needs the .NET 10 SDK, Node.js and Python 3) and copy the `X-Ray_<version>` folder from
+   `dist/jellyfin-12` or `dist/jellyfin-10.11` into Jellyfin's `plugins` folder. The Jellyfin user must be able to read it.
 3. Restart Jellyfin, open **Dashboard > Plugins > X-Ray** and choose the libraries to analyse.
 4. Analysis runs at 2:00 every night, or start **Analyse titles for X-Ray** under Scheduled Tasks.
 
@@ -20,7 +20,7 @@ Results are saved beside each video as `<name>.xray.json`, or in Jellyfin's data
 
 ## Try it on a file without Jellyfin
 
-Needs the .NET 9 SDK and ffmpeg 7 or newer.
+Needs the .NET 9 and .NET 10 SDKs and ffmpeg 7 or newer.
 
 1. Make a folder with one portrait per cast member, named after them. A leading number sets billing order:
    `01 Cary Grant.jpg`, `02 Audrey Hepburn.jpg`.
