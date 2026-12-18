@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <WebFolder>$(MSBuildThisFileDirectory)../../web</WebFolder>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- The server supplies these at run time. -->
+    <PackageReference Include="Jellyfin.Controller" Version="10.11.11" ExcludeAssets="runtime" />
+    <PackageReference Include="SkiaSharp" Version="3.116.1" ExcludeAssets="runtime;native" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.11" ExcludeAssets="runtime" />
+    <ProjectReference Include="../XRay.Core/XRay.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Configuration/config.html" />
+    <WebSource Include="$(WebFolder)/src/**" />
+  </ItemGroup>
+  <Target Name="BuildWeb" BeforeTargets="AssignTargetPaths" Inputs="@(WebSource);$(WebFolder)/package.json" Outputs="$(WebFolder)/dist/client.js">
+    <Exec Command="npm ci --no-audit --no-fund" WorkingDirectory="$(WebFolder)" Condition="!Exists('$(WebFolder)/node_modules')" />
+    <Exec Command="npm run build" WorkingDirectory="$(WebFolder)" />
+  </Target>
+  <Target Name="EmbedWeb" AfterTargets="BuildWeb" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <EmbeddedResource Include="$(WebFolder)/dist/client.js" LogicalName="client.js" />
+    </ItemGroup>
+  </Target>
+</Project>

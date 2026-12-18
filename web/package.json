@@ -1,0 +1,12 @@
+{
+  "name": "jellyfin-xray-web",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/client.ts --bundle --minify --target=es2020 --outfile=dist/client.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}

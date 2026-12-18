@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html>
+<body>
+<div id="XRayConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+  <div data-role="content">
+    <div class="content-primary">
+      <form id="XRayConfigForm">
+        <h1>X-Ray</h1>
+        <h2>Libraries to analyse</h2>
+        <p>Choose live-action films and shows. Animation, documentaries and home videos rarely work, because faces are matched to the cast's photos.</p>
+        <div id="XRayLibraries"></div>
+        <h2>Performance</h2>
+        <div class="checkboxContainer checkboxContainer-withDescription">
+          <label><input is="emby-checkbox" type="checkbox" id="XRayUseGpu" /><span>Use the GPU when possible</span></label>
+          <div class="fieldDescription checkboxFieldDescription">Works with Intel GPUs on Linux and downloads about 130 MB the first time. Anything the GPU can't do runs on the CPU.</div>
+        </div>
+        <p>Analysis runs every night at 2:00. To start it now or change the time, open Scheduled Tasks and find "Analyse titles for X-Ray". The first run downloads about 290 MB of face models, which are for non-commercial use only.</p>
+        <button is="emby-button" type="submit" class="raised button-submit block emby-button"><span>Save</span></button>
+      </form>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var pluginId = '4ad3cb05-0b52-4a3c-93a5-6f0f1a0c7f0e';
+      var page = document.querySelector('#XRayConfigPage');
+      page.addEventListener('pageshow', function () {
+        Dashboard.showLoadingMsg();
+        Promise.all([ApiClient.getPluginConfiguration(pluginId), ApiClient.getVirtualFolders()]).then(function (results) {
+          var config = results[0];
+          var chosen = config.LibraryIds.map(function (id) { return id.replace(/-/g, ''); });
+          var list = page.querySelector('#XRayLibraries');
+          list.replaceChildren();
+          results[1].filter(function (f) { return !f.CollectionType || f.CollectionType === 'movies' || f.CollectionType === 'tvshows'; }).forEach(function (folder) {
+            var label = document.createElement('label');
+            var box = document.createElement('input');
+            box.type = 'checkbox';
+            box.setAttribute('is', 'emby-checkbox');
+            box.value = folder.ItemId;
+            box.checked = chosen.includes(folder.ItemId.replace(/-/g, ''));
+            var name = document.createElement('span');
+            name.textContent = folder.Name;
+            label.className = 'emby-checkbox-label';
+            label.append(box, name);
+            var row = document.createElement('div');
+            row.className = 'checkboxContainer';
+            row.append(label);
+            list.append(row);
+          });
+          page.querySelector('#XRayUseGpu').checked = config.UseGpu;
+        }).finally(function () { Dashboard.hideLoadingMsg(); });
+      });
+      page.querySelector('#XRayConfigForm').addEventListener('submit', function (event) {
+        event.preventDefault();
+        Dashboard.showLoadingMsg();
+        ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+          config.LibraryIds = Array.from(page.querySelectorAll('#XRayLibraries input:checked'), function (box) { return box.value; });
+          config.UseGpu = page.querySelector('#XRayUseGpu').checked;
+          return ApiClient.updatePluginConfiguration(pluginId, config);
+        }).then(Dashboard.processPluginConfigurationUpdateResult);
+      });
+    })();
+  </script>
+</div>
+</body>
+</html>
