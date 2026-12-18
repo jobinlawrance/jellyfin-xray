@@ -1,9 +1,10 @@
 using Microsoft.ML.OnnxRuntime;
+using Microsoft.Extensions.Logging;
 using XRay.Core.Imaging;
 
 namespace XRay.Core.Faces;
 
-/// <summary>Runs detection and embedding in this process on the CPU.</summary>
+/// <summary>Runs detection and embedding in this process, on the CPU or a GPU.</summary>
 public sealed class OnnxFaceAnalyzer : IFaceAnalyzer, IDisposable
 {
     private readonly SessionOptions _options;
@@ -13,6 +14,11 @@ public sealed class OnnxFaceAnalyzer : IFaceAnalyzer, IDisposable
     /// <param name="models">Verified model files.</param>
     /// <param name="threads">Inference threads; 0 uses half the machine's cores.</param>
     public OnnxFaceAnalyzer(ModelPaths models, int threads = 0)
+        : this(models, threads, null)
+    {
+    }
+
+    private OnnxFaceAnalyzer(ModelPaths models, int threads, OrtEpDevice? gpu)
     {
         _options = new SessionOptions
         {
@@ -24,12 +30,42 @@ public sealed class OnnxFaceAnalyzer : IFaceAnalyzer, IDisposable
 
         // Idle worker threads spin by default, which would burn CPU that playback needs.
         _options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
+        if (gpu is not null)
+        {
+            _options.AppendExecutionProvider(OrtEnv.Instance(), [gpu], new Dictionary<string, string>());
+        }
+
         _detector = new ScrfdDetector(models.Detector, _options);
         _embedder = new ArcFaceEmbedder(models.Embedder, _options);
     }
 
     /// <summary>Faces narrower than this many pixels are too small to recognise and are dropped.</summary>
     public float MinFaceWidth { get; init; } = 28;
+
+    /// <summary>Uses a GPU if the given execution provider library finds a working one, otherwise the CPU.</summary>
+    public static OnnxFaceAnalyzer CreateOnGpu(ModelPaths models, string providerLibrary, ILogger logger, int threads = 0)
+    {
+        OnnxFaceAnalyzer? analyzer = null;
+        try
+        {
+            if (GpuProvider.FindDevice(providerLibrary) is { } device)
+            {
+                analyzer = new OnnxFaceAnalyzer(models, threads, device);
+                analyzer.WarmUp();
+                logger.LogInformation("Recognising faces on the GPU with {Provider}", device.EpName);
+                return analyzer;
+            }
+
+            logger.LogWarning("No usable GPU found, recognising faces on the CPU");
+        }
+        catch (Exception ex) when (ex is OnnxRuntimeException or DllNotFoundException)
+        {
+            analyzer?.Dispose();
+            logger.LogWarning(ex, "The GPU could not run the face models, recognising faces on the CPU");
+        }
+
+        return new OnnxFaceAnalyzer(models, threads);
+    }
 
     public Task<IReadOnlyList<DetectedFace>> AnalyzeAsync(RgbFrame frame, CancellationToken cancellationToken)
         => Task.Run(
@@ -40,6 +76,14 @@ public sealed class OnnxFaceAnalyzer : IFaceAnalyzer, IDisposable
                 return _embedder.Embed(frame, faces);
             },
             cancellationToken);
+
+    /// <summary>Runs both models once, so a driver that loads but cannot compute is caught before a title starts.</summary>
+    private void WarmUp()
+    {
+        var frame = new RgbFrame(FaceAligner.Size, FaceAligner.Size, new byte[FaceAligner.Size * FaceAligner.Size * 3], 0);
+        _detector.Detect(frame);
+        _embedder.Embed(frame, [new FaceCandidate(default, 0, [38, 52, 74, 52, 56, 72, 42, 92, 71, 92])]);
+    }
 
     public void Dispose()
     {

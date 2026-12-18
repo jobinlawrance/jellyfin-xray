@@ -46,15 +46,20 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
         var references = await EmbedCastAsync(request.Cast, cancellationToken).ConfigureAwait(false);
         var video = await VideoInfo.ProbeAsync(ffmpeg, request.MediaPath, cancellationToken).ConfigureAwait(false);
 
-        var shotProgress = progress is null ? null : new InlineProgress(value => progress.Report(value * ShotShare));
-        var shots = await new ShotDetector(ffmpeg)
-            .DetectAsync(request.MediaPath, video.Duration, shotProgress, cancellationToken)
-            .ConfigureAwait(false);
-        var plan = SamplePlan.Create(shots, skip: request.Skip);
-        logger.LogInformation("{Path}: {Shots} shots, {Samples} frames to analyse", request.MediaPath, shots.Count, plan.Points.Count);
-
         var (width, height) = video.FitWidth(FrameWidth);
-        var tracks = await TrackFacesAsync(request.MediaPath, plan, width, height, progress, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<FaceTrack> tracks;
+        try
+        {
+            tracks = await WatchAsync(ffmpeg, request, video.Duration, width, height, progress, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidDataException ex) when (ffmpeg.VaapiDevice is not null)
+        {
+            // Not every GPU decodes every codec, and rotated video needs a software filter.
+            logger.LogWarning("{Path}: GPU decoding failed, starting again on the CPU. {Error}", request.MediaPath, ex.Message);
+            tracks = await WatchAsync(ffmpeg with { VaapiDevice = null }, request, video.Duration, width, height, progress, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         var clusters = new TrackClusterer().Cluster(tracks);
         var labels = new CastLabeller().Label(clusters, references);
         logger.LogInformation(
@@ -96,7 +101,37 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             cluster.Appearances.Select(a => new TimeRange(Math.Round(a.Start, 3), Math.Round(a.End, 3))).ToList());
     }
 
+    /// <summary>The two passes over the video: find the shots, then follow the faces in each.</summary>
+    private async Task<IReadOnlyList<FaceTrack>> WatchAsync(
+        FfmpegOptions decoder,
+        AnalysisRequest request,
+        double duration,
+        int width,
+        int height,
+        IProgress<double>? progress,
+        CancellationToken cancellationToken)
+    {
+        var started = Stopwatch.GetTimestamp();
+        var shotProgress = progress is null ? null : new InlineProgress(value => progress.Report(value * ShotShare));
+        var shots = await new ShotDetector(decoder)
+            .DetectAsync(request.MediaPath, duration, shotProgress, cancellationToken)
+            .ConfigureAwait(false);
+        var plan = SamplePlan.Create(shots, skip: request.Skip);
+        logger.LogInformation(
+            "{Path}: {Shots} shots found in {Seconds:F1} s, {Samples} frames to analyse",
+            request.MediaPath,
+            shots.Count,
+            Stopwatch.GetElapsedTime(started).TotalSeconds,
+            plan.Points.Count);
+
+        started = Stopwatch.GetTimestamp();
+        var tracks = await TrackFacesAsync(decoder, request.MediaPath, plan, width, height, progress, cancellationToken).ConfigureAwait(false);
+        logger.LogInformation("{Path}: faces followed in {Seconds:F1} s", request.MediaPath, Stopwatch.GetElapsedTime(started).TotalSeconds);
+        return tracks;
+    }
+
     private async Task<IReadOnlyList<FaceTrack>> TrackFacesAsync(
+        FfmpegOptions decoder,
         string mediaPath,
         SamplePlan plan,
         int width,
@@ -106,7 +141,7 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
     {
         var tracker = new FaceTracker();
         var done = 0;
-        await foreach (var (point, frame) in new FrameSampler(ffmpeg)
+        await foreach (var (point, frame) in new FrameSampler(decoder)
             .ReadAsync(mediaPath, plan, width, height, cancellationToken)
             .ConfigureAwait(false))
         {

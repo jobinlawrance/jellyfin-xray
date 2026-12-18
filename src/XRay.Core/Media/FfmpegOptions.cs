@@ -8,9 +8,21 @@ public sealed record FfmpegOptions
 
     public string FfprobePath { get; init; } = "ffprobe";
 
-    /// <summary>Value for <c>-hwaccel</c>, or null for software decoding. "auto" falls back to software by itself.</summary>
-    public string? HardwareAcceleration { get; init; }
+    /// <summary>
+    /// Render node such as <c>/dev/dri/renderD128</c> to decode and scale on through VAAPI (Intel and AMD on Linux),
+    /// or null for software.
+    /// </summary>
+    public string? VaapiDevice { get; init; }
 
     /// <summary>Decoder threads; 0 lets ffmpeg decide.</summary>
     public int Threads { get; init; }
+
+    /// <summary>
+    /// Filter that resizes decoded video and leaves it in normal memory. Scaling happens on the GPU when decoding
+    /// does: copying full-size frames back first is slower than not using the GPU at all.
+    /// </summary>
+    internal string ScaleFilter(int width, int height, string softwareFlags = "bicubic")
+        => VaapiDevice is null
+            ? $"scale={width}:{height}:flags={softwareFlags}"
+            : $"scale_vaapi=w={width}:h={height}:format=nv12,hwdownload,format=nv12";
 }

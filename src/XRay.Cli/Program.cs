@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using Intel.ML.OnnxRuntime.EP.OpenVINO;
 using Microsoft.Extensions.Logging;
 using XRay.Cli;
 using XRay.Core;
@@ -8,9 +10,12 @@ using XRay.Core.Media;
 using XRay.Core.Models;
 
 // Development tool: runs the pipeline on one file without a Jellyfin server.
+var useGpu = !args.Contains("--cpu");
+args = args.Where(arg => arg != "--cpu").ToArray();
 if (args.Length < 3)
 {
-    Console.Error.WriteLine("Usage: xray <video> <portraits-folder> <models-folder> [output-folder]");
+    Console.Error.WriteLine("Usage: xray <video> <portraits-folder> <models-folder> [output-folder] [--cpu]");
+    Console.Error.WriteLine("Uses an Intel GPU on Linux when there is one; --cpu turns that off.");
     Console.Error.WriteLine("Portraits are named after the person. Prefix with a number for billing order: \"01 Cary Grant.jpg\".");
     return 2;
 }
@@ -32,9 +37,15 @@ var cast = Directory.GetFiles(args[1])
     .Select(path => new CastMember(Path.GetFileNameWithoutExtension(path).TrimStart("0123456789 ".ToCharArray()), null, null, null, [path]))
     .ToList();
 
-using var analyzer = new OnnxFaceAnalyzer(models, Environment.ProcessorCount);
-var pipeline = new XRayPipeline(analyzer, new FfmpegOptions(), logger);
+var renderNode = useGpu && Directory.Exists("/dev/dri") ? Directory.GetFiles("/dev/dri", "renderD*").Order().FirstOrDefault() : null;
+using var analyzer = renderNode is null
+    ? new OnnxFaceAnalyzer(models, Environment.ProcessorCount)
+    : OnnxFaceAnalyzer.CreateOnGpu(models, OpenVINOEp.GetLibraryPath(), logger, Environment.ProcessorCount);
+var pipeline = new XRayPipeline(analyzer, new FfmpegOptions { VaapiDevice = renderNode }, logger);
+var started = Stopwatch.GetTimestamp();
 var document = await pipeline.AnalyzeAsync(new AnalysisRequest(args[0], cast, []), null, cancellation.Token);
+
+logger.LogInformation("Analysed in {Seconds:F1} s", Stopwatch.GetElapsedTime(started).TotalSeconds);
 
 foreach (var cluster in document.Clusters)
 {

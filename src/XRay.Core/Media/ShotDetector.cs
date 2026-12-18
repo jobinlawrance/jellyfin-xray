@@ -24,7 +24,7 @@ public sealed class ShotDetector(FfmpegOptions options)
         var threshold = Threshold.ToString(CultureInfo.InvariantCulture);
 
         // A small picture is enough to see a cut and makes scoring cheap.
-        arguments.AddRange(["-vf", $"scale=320:-2,scdet=threshold={threshold},metadata=print:key=lavfi.scd.time:file=-"]);
+        arguments.AddRange(["-vf", $"{options.ScaleFilter(320, -2)},scdet=threshold={threshold},metadata=print:key=lavfi.scd.time:file=-"]);
         arguments.AddRange(["-f", "null", "-"]);
 
         await using var process = FfmpegProcess.Start(options.FfmpegPath, arguments);

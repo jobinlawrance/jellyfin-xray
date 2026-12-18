@@ -52,9 +52,9 @@ internal sealed class FfmpegProcess : IAsyncDisposable
     public static List<string> DecodeArguments(FfmpegOptions options, string mediaPath)
     {
         List<string> arguments = ["-hide_banner", "-nostdin", "-v", "error"];
-        if (!string.IsNullOrWhiteSpace(options.HardwareAcceleration))
+        if (options.VaapiDevice is { } device)
         {
-            arguments.AddRange(["-hwaccel", options.HardwareAcceleration]);
+            arguments.AddRange(["-hwaccel", "vaapi", "-hwaccel_device", device, "-hwaccel_output_format", "vaapi"]);
         }
 
         arguments.AddRange(["-threads", options.Threads.ToString(System.Globalization.CultureInfo.InvariantCulture)]);

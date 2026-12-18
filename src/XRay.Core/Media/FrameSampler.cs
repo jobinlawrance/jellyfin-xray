@@ -25,7 +25,7 @@ public sealed class FrameSampler(FfmpegOptions options)
         var filterPath = Path.Combine(Path.GetTempPath(), $"xray-{Guid.NewGuid():N}.filter");
         try
         {
-            await File.WriteAllTextAsync(filterPath, BuildFilter(plan, width, height), cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(filterPath, BuildFilter(plan, options.ScaleFilter(width, height, "area")), cancellationToken).ConfigureAwait(false);
             var arguments = FfmpegProcess.DecodeArguments(options, mediaPath);
             arguments.AddRange(["-/filter:v", filterPath, "-fps_mode", "passthrough"]);
             arguments.AddRange(["-frames:v", plan.Points.Count.ToString(CultureInfo.InvariantCulture)]);
@@ -58,13 +58,13 @@ public sealed class FrameSampler(FfmpegOptions options)
         }
     }
 
-    internal static string BuildFilter(SamplePlan plan, int width, int height)
+    internal static string BuildFilter(SamplePlan plan, string scaleFilter)
     {
         var expression = new StringBuilder();
         AppendSearch(expression, plan.Points, 0, plan.Points.Count);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"fps={SamplePlan.GridRate}:start_time=0:round=near,select='{expression}',scale={width}:{height}:flags=area,setsar=1");
+            $"fps={SamplePlan.GridRate}:start_time=0:round=near,select='{expression}',{scaleFilter},setsar=1");
     }
 
     /// <summary>Emits a binary search over frame numbers, so each frame costs log(n) comparisons rather than n.</summary>
