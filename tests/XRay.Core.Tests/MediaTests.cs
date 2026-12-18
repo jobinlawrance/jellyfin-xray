@@ -18,6 +18,17 @@ public class MediaTests
     }
 
     [Fact]
+    public void Cuts_IncludeWeakOnesInDarkScenesButNotFastMovement()
+    {
+        // Still and dark with one weak cut at frame 10; constant movement from 20, with a similar jump at 30.
+        var frames = Enumerable.Range(0, 60)
+            .Select(i => new ShotDetector.FrameChange(i, i == 10 ? 5.5 : i == 30 ? 9 : i is >= 20 and < 40 ? 4.5 : 0.3, i is 10 or 30 ? 5 : i == 50 ? 25 : 0.2))
+            .ToList();
+
+        Assert.Equal([10.0, 50.0], new ShotDetector(new FfmpegOptions()).FindCuts(frames));
+    }
+
+    [Fact]
     public void Plan_SamplesEveryShotInsideItsBoundsAndSkipsRanges()
     {
         List<TimeRange> shots = [new(0, 0.5), new(0.5, 10), new(10, 40), new(40, 41)];
