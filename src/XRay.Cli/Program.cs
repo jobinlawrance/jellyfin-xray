@@ -25,7 +25,9 @@ Console.CancelKeyPress += (_, e) =>
 var logger = new ConsoleLogger();
 using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
 var models = await new ModelStore(args[2], http, logger).EnsureAsync(cancellation.Token);
-var cast = Directory.GetFiles(args[1], "*.jpg")
+string[] imageTypes = [".jpg", ".jpeg", ".png", ".webp"];
+var cast = Directory.GetFiles(args[1])
+    .Where(path => imageTypes.Contains(Path.GetExtension(path).ToLowerInvariant()))
     .Order(StringComparer.Ordinal)
     .Select(path => new CastMember(Path.GetFileNameWithoutExtension(path).TrimStart("0123456789 ".ToCharArray()), null, null, null, [path]))
     .ToList();
