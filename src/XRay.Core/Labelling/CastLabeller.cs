@@ -17,6 +17,12 @@ public sealed class CastLabeller
     /// <summary>Similarity needed to add a further cluster to someone who already has one.</summary>
     public double MinExtraSimilarity { get; init; } = 0.32;
 
+    /// <summary>Similarity needed to join an already named cluster, when no portrait matches.</summary>
+    public double MinAdoptionSimilarity { get; init; } = 0.25;
+
+    /// <summary>How much closer that named cluster must be than anyone else in the film.</summary>
+    public double MinAdoptionMargin { get; init; } = 0.1;
+
     /// <summary>A cluster may lose its best match to another cluster only for someone this close behind.</summary>
     public double MaxCompromise { get; init; } = 0.08;
 
@@ -76,12 +82,61 @@ public sealed class CastLabeller
             }
         }
 
+        AdoptByFilmLikeness(clusters, labels);
         return labels;
 
         ClusterLabel CreateLabel(int c, int p)
         {
             var runnerUp = Enumerable.Range(0, cast.Count).Where(o => o != p).Select(o => similarity[c, o]).DefaultIfEmpty(0).Max();
             return new ClusterLabel(cast[p].CastIndex, similarity[c, p], Confidence(similarity[c, p], similarity[c, p] - runnerUp));
+        }
+    }
+
+    /// <summary>
+    /// Names clusters that match no portrait but resemble someone already named. Side profiles rarely match a
+    /// front-facing headshot, yet do match the same person's other angles in the same film.
+    /// </summary>
+    private void AdoptByFilmLikeness(IReadOnlyList<FaceCluster> clusters, ClusterLabel?[] labels)
+    {
+        // Compare only with clusters named from portraits, so one mistake cannot spread.
+        var named = (ClusterLabel?[])labels.Clone();
+        for (var c = 0; c < clusters.Count; c++)
+        {
+            if (named[c] is not null)
+            {
+                continue;
+            }
+
+            var others = Enumerable.Range(0, clusters.Count)
+                .Where(o => o != c)
+                .Select(o => (Index: o, Similarity: (double)VectorMath.Dot(clusters[c].Embedding, clusters[o].Embedding)))
+                .ToList();
+            var candidates = others.Where(o => named[o.Index] is not null).ToList();
+            if (candidates.Count == 0)
+            {
+                continue;
+            }
+
+            var best = candidates.MaxBy(o => o.Similarity);
+            var person = named[best.Index]!.Value.CastIndex;
+
+            // Rivals include larger unnamed clusters: their fragments must not go to a cast member. Smaller ones
+            // are ignored, being likely fragments of this same person.
+            var rival = others
+                .Where(o => named[o.Index] is { } label
+                    ? label.CastIndex != person
+                    : clusters[o.Index].ScreenTime > clusters[c].ScreenTime)
+                .Select(o => o.Similarity)
+                .DefaultIfEmpty(0)
+                .Max();
+            var margin = best.Similarity - Math.Max(0, rival);
+            var sharesFrame = candidates.Any(o => named[o.Index]!.Value.CastIndex == person && clusters[o.Index].SharesFrameWith(clusters[c]));
+            if (best.Similarity >= MinAdoptionSimilarity && margin >= MinAdoptionMargin && !sharesFrame)
+            {
+                // No surer than the name it is borrowing.
+                var confidence = Math.Min(Confidence(best.Similarity, margin), named[best.Index]!.Value.Confidence);
+                labels[c] = new ClusterLabel(person, best.Similarity, confidence);
+            }
         }
     }
 

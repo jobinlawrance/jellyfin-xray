@@ -66,6 +66,26 @@ public class LabellingTests
     }
 
     [Fact]
+    public void Labeller_AdoptsProfilesThatResembleANamedPerson_ButNotAStrangers()
+    {
+        // The portrait matches only the frontal view; the profile matches only the frontal view.
+        var random = new Random(10);
+        var (frontal, stranger) = (TestData.Identity(random), TestData.Identity(random));
+        var portrait = TestData.View(frontal, random, 1.5f);
+        var clusters = new List<FaceCluster>
+        {
+            Cluster(frontal, 0, 1, 2, 3),
+            Cluster(stranger, 4, 5, 6),
+            Cluster(TestData.View(frontal, random, 2), 7, 8),
+            Cluster(TestData.View(stranger, random, 2), 9)
+        };
+
+        var labels = new CastLabeller { MinExtraSimilarity = 0.9 }.Label(clusters, Cast([portrait]));
+
+        Assert.Equal([0, null, 0, null], labels.Select(l => l?.CastIndex));
+    }
+
+    [Fact]
     public void Labeller_HandlesEmptyCast()
         => Assert.Equal([null], new CastLabeller().Label([Cluster(TestData.Identity(new Random(9)), 0)], []));
 

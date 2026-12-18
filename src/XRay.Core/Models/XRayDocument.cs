@@ -49,7 +49,7 @@ public sealed record XRayPerson(int Id, string Name, string? Role, string? TmdbI
 
 /// <param name="Id">Stable within the document.</param>
 /// <param name="PersonId">The matching <see cref="XRayPerson.Id"/>, or null if unidentified.</param>
-/// <param name="Similarity">Cosine similarity to the best portrait.</param>
+/// <param name="Similarity">Cosine similarity to the best portrait, or to the named cluster it resembles.</param>
 /// <param name="Thumbnails">Where to crop pictures of this person: clearest first, each from a different shot.</param>
 /// <param name="Appearances">When they are on screen.</param>
 public sealed record XRayCluster(
