@@ -29,7 +29,7 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 3. Detect + embed faces: InsightFace SCRFD + ArcFace (`buffalo_l`), ONNX. Non-commercial model licence is accepted. Models are **downloaded on first run**, not bundled.
 4. Cluster faces across the title; scenes come from how alike nearby frames look.
 5. **Label clusters against this title's cast only** (closed set, not open celebrity recognition). Billing order as prior; Hungarian assignment.
-6. Corrections: **any user can suggest, admins approve**; one fix relabels a whole cluster. Approved fixes are written into the X-Ray JSON (`corrected`), waiting ones are in `<data>/xray/suggestions.json`. Only full results can be fixed, since cluster numbers change with every analysis. Fixes do not yet carry over when the file is replaced.
+6. Corrections: **any user can suggest, admins approve**; one fix relabels a whole cluster. Approved fixes are written into the X-Ray JSON (`corrected`), waiting ones are in `<data>/xray/suggestions.json`. Only full results can be fixed, since cluster numbers change with every analysis. Fixes are also kept in `<data>/xray/fixes.json` by TMDB ID, with a face signature (the cluster's average ArcFace vector, also saved in the JSON), and repeated whenever the title is analysed again. Signatures must match at 0.7 or more: between two copies of a full film that placed 95 of 102 larger clusters and none wrongly, while 0.6 made mistakes. Fixes that match nobody are shown to admins.
 7. Write X-Ray JSON: segments → TMDB person IDs.
 
 ### Cast and reference images
@@ -45,7 +45,7 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 - Backfill order: **newly added first, then recently watched / in progress**.
 - **Throttle** analysis while anyone is streaming or transcoding.
 - Store results **next to the media**; fall back to the plugin data folder if the media is read-only (warn the admin).
-- File replaced or multiple versions: **align old data by audio fingerprint (Chromaprint); re-run if alignment confidence is low**.
+- File replaced or multiple versions: **analyse again and carry fixes over by face**. Not by audio fingerprint: the new file may have another audio language or cut.
 - **List everyone in the current scene**, as close to Prime Video as possible, not just the faces visible at that instant: from when they appear, through short cutaways (45 s), until about 15 s after they leave. Not for the whole scene: scenes run to minutes, so names lingered long after people left.
 - Unmatched / low-confidence faces are **hidden** from viewers.
 - Per-item JSON exposed via a plugin API controller.
@@ -64,6 +64,6 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 
 ## v2 notes (not now)
 
-- Key on TMDB ID + duration; align timestamps with Chromaprint or shot signatures.
+- Key on TMDB ID + duration; align timestamps with shot signatures, or Chromaprint where the audio language is the same.
 - Upload metadata only: `{tmdb_id, segment, person_id, confidence}`. Never face images or embeddings.
 - Trust via submission counts, agreement voting, admin-corrected entries weighted higher.

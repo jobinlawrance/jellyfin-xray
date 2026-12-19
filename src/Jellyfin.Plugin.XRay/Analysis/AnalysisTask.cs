@@ -1,4 +1,5 @@
 using Jellyfin.Plugin.XRay.Configuration;
+using Jellyfin.Plugin.XRay.Corrections;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Net;
 using MediaBrowser.Controller.Configuration;
@@ -20,6 +21,7 @@ public class AnalysisTask(
     TrickplayFinder trickplayFinder,
     SkipFinder skipFinder,
     ResultStore store,
+    CorrectionService corrections,
     PlaybackThrottle throttle,
     AnalysisStatus status,
     IMediaEncoder encoder,
@@ -146,7 +148,15 @@ public class AnalysisTask(
 
             var skip = await skipFinder.FindAsync(item).ConfigureAwait(false);
             var document = await analyze(new AnalysisRequest(item.Path, cast, skip, store.ProgressPath(item))).ConfigureAwait(false);
-            await store.SaveAsync(item, document, cancellationToken).ConfigureAwait(false);
+            if (document.Preview)
+            {
+                await store.SaveAsync(item, document, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await corrections.SaveNewAsync(item, document, cancellationToken).ConfigureAwait(false);
+            }
+
             return TitleOutcome.Finished;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

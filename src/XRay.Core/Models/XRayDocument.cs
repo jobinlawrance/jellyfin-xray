@@ -69,6 +69,7 @@ public sealed record XRayPerson(int Id, string Name, string? Role, string? TmdbI
 /// <param name="Thumbnails">Where to crop pictures of this person: clearest first, each from a different moment.</param>
 /// <param name="Appearances">When they are on screen.</param>
 /// <param name="Corrected">True once a person rather than the analysis has said who this is.</param>
+/// <param name="Signature">What they look like, to find them again in another file. Missing from older results.</param>
 public sealed record XRayCluster(
     int Id,
     int? PersonId,
@@ -76,7 +77,8 @@ public sealed record XRayCluster(
     double Similarity,
     IReadOnlyList<XRayThumbnail> Thumbnails,
     IReadOnlyList<TimeRange> Appearances,
-    bool Corrected = false)
+    bool Corrected = false,
+    byte[]? Signature = null)
 {
     /// <summary>Whether viewers see the name.</summary>
     public bool IsShown(double minConfidence) => PersonId is not null && Confidence >= minConfidence;
@@ -84,7 +86,6 @@ public sealed record XRayCluster(
 
 /// <summary>A face position; coordinates are fractions of the frame, so they hold at any resolution.</summary>
 public sealed record XRayThumbnail(double Time, double Left, double Top, double Width, double Height);
-
 
 /// <summary>The start of an <see cref="XRayDocument"/>, for when the rest is not needed.</summary>
 public sealed record XRaySummary(int Version, bool Preview, DateTimeOffset GeneratedAt, MediaFingerprint Media);

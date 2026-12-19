@@ -5,11 +5,15 @@ using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.Logging;
+using XRay.Core.Labelling;
 using XRay.Core.Models;
 
 namespace Jellyfin.Plugin.XRay.Corrections;
 
-/// <summary>Applies fixes to saved results, and keeps those that viewers suggest until an admin decides.</summary>
+/// <summary>
+/// Applies fixes to saved results, repeats them when a title is analysed again, and keeps those that viewers suggest
+/// until an admin decides.
+/// </summary>
 public sealed class CorrectionService(
     IApplicationPaths paths,
     ILibraryManager libraryManager,
@@ -19,8 +23,11 @@ public sealed class CorrectionService(
     // Results and suggestions are both read, changed and written back, so only one change at a time.
     private readonly SemaphoreSlim _lock = new(1);
     private List<Suggestion>? _suggestions;
+    private List<KeptFix>? _fixes;
 
     private string SuggestionsPath => Path.Combine(paths.DataPath, "xray", "suggestions.json");
+
+    private string FixesPath => Path.Combine(paths.DataPath, "xray", "fixes.json");
 
     /// <summary>Changes when a title is analysed again, which gives its clusters new numbers.</summary>
     public static string VersionOf(XRayDocument document) => document.GeneratedAt.UtcTicks.ToString(CultureInfo.InvariantCulture);
@@ -88,6 +95,53 @@ public sealed class CorrectionService(
             },
             cancellationToken);
 
+    /// <summary>Saves a new full result, with the fixes made to the title's earlier ones.</summary>
+    public Task SaveNewAsync(BaseItem item, XRayDocument document, CancellationToken cancellationToken)
+        => LockedAsync(
+            async () =>
+            {
+                var all = await LoadFixesAsync(cancellationToken).ConfigureAwait(false);
+                var title = KeptFix.TitleOf(item);
+                var fixes = all.Where(f => f.Title == title).ToList();
+                var (corrected, placed) = FixCarrier.Carry(document, fixes.Select(f => f.Fix).ToList());
+                await results.SaveAsync(item, corrected, cancellationToken).ConfigureAwait(false);
+                if (fixes.Count > 0)
+                {
+                    // From now on they are about the faces in this result, which is where they may be changed.
+                    var updated = fixes.Select((f, i) => placed[i]?.Signature is { } signature
+                        ? f with { Fix = f.Fix with { Signature = signature }, LostFor = null }
+                        : f with { LostFor = item.Id });
+                    await SaveFixesAsync(all.Except(fixes).Concat(updated).ToList(), cancellationToken).ConfigureAwait(false);
+                    logger.LogInformation("{Path}: {Placed} of {Count} earlier name fixes applied", item.Path, placed.Count(p => p is not null), fixes.Count);
+                }
+
+                return true;
+            },
+            cancellationToken);
+
+    /// <summary>Returns the fixes that could not be repeated when their title was analysed again.</summary>
+    public Task<IReadOnlyList<KeptFix>> GetLostAsync(CancellationToken cancellationToken)
+        => LockedAsync<IReadOnlyList<KeptFix>>(
+            async () => (await LoadFixesAsync(cancellationToken).ConfigureAwait(false)).Where(f => f.LostFor is not null).ToList(),
+            cancellationToken);
+
+    /// <summary>Drops a fix that could not be repeated. Returns false if there is none.</summary>
+    public Task<bool> ForgetLostAsync(Guid id, CancellationToken cancellationToken)
+        => LockedAsync(
+            async () =>
+            {
+                var fixes = await LoadFixesAsync(cancellationToken).ConfigureAwait(false);
+                var rest = fixes.Where(f => f.Id != id || f.LostFor is null).ToList();
+                if (rest.Count == fixes.Count)
+                {
+                    return false;
+                }
+
+                await SaveFixesAsync(rest, cancellationToken).ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken);
+
     private async Task<bool> ApplyAsync(BaseItem item, string version, int clusterId, int? personId, CancellationToken cancellationToken)
     {
         if (await FindAsync(item, version, clusterId, personId, cancellationToken).ConfigureAwait(false) is not { } document)
@@ -96,6 +150,16 @@ public sealed class CorrectionService(
         }
 
         await results.SaveAsync(item, document.WithCorrection(clusterId, personId), cancellationToken).ConfigureAwait(false);
+
+        // Results made by older versions lack signatures, so fixes to them cannot be kept.
+        if (document.Clusters.First(c => c.Id == clusterId).Signature is { } signature)
+        {
+            var title = KeptFix.TitleOf(item);
+            var fix = new FaceFix(signature, document.People.FirstOrDefault(p => p.Id == personId));
+            var others = (await LoadFixesAsync(cancellationToken).ConfigureAwait(false))
+                .Where(f => f.Title != title || !f.Fix.Signature.AsSpan().SequenceEqual(signature));
+            await SaveFixesAsync(others.Append(new KeptFix(Guid.NewGuid(), title, fix, DateTime.UtcNow)).ToList(), cancellationToken).ConfigureAwait(false);
+        }
 
         // Settled, so what others suggested for it is too.
         var suggestions = await LoadAsync(cancellationToken).ConfigureAwait(false);
@@ -120,27 +184,49 @@ public sealed class CorrectionService(
 
     private async Task<List<Suggestion>> LoadAsync(CancellationToken cancellationToken)
     {
-        if (_suggestions is null && File.Exists(SuggestionsPath))
-        {
-            try
-            {
-                await using var stream = File.OpenRead(SuggestionsPath);
-                _suggestions = await JsonSerializer.DeserializeAsync<List<Suggestion>>(stream, XRayDocument.JsonOptions, cancellationToken).ConfigureAwait(false);
-            }
-            catch (JsonException ex)
-            {
-                logger.LogError(ex, "Ignoring the unreadable suggestions in {Path}", SuggestionsPath);
-            }
-        }
-
-        return _suggestions ??= [];
+        return _suggestions ??= await ReadAsync<Suggestion>(SuggestionsPath, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task SaveAsync(List<Suggestion> suggestions, CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(SuggestionsPath)!);
-        await ResultStore.WriteAsync(SuggestionsPath, suggestions, cancellationToken).ConfigureAwait(false);
+        await WriteAsync(SuggestionsPath, suggestions, cancellationToken).ConfigureAwait(false);
         _suggestions = suggestions;
+    }
+
+    private async Task<List<KeptFix>> LoadFixesAsync(CancellationToken cancellationToken)
+        => _fixes ??= await ReadAsync<KeptFix>(FixesPath, cancellationToken).ConfigureAwait(false);
+
+    private async Task SaveFixesAsync(List<KeptFix> fixes, CancellationToken cancellationToken)
+    {
+        await WriteAsync(FixesPath, fixes, cancellationToken).ConfigureAwait(false);
+        _fixes = fixes;
+    }
+
+    private async Task<List<T>> ReadAsync<T>(string path, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(path))
+        {
+            return [];
+        }
+
+        try
+        {
+            await using var stream = File.OpenRead(path);
+            return await JsonSerializer.DeserializeAsync<List<T>>(stream, XRayDocument.JsonOptions, cancellationToken).ConfigureAwait(false) ?? [];
+        }
+        catch (JsonException ex)
+        {
+            // Out of the way of the next change, but still there to be rescued.
+            logger.LogError(ex, "Ignoring the unreadable file {Path}, which is kept with .bad added to its name", path);
+            File.Move(path, path + ".bad", overwrite: true);
+            return [];
+        }
+    }
+
+    private static Task WriteAsync<T>(string path, List<T> content, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        return ResultStore.WriteAsync(path, content, cancellationToken);
     }
 
     private async Task<T> LockedAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken)

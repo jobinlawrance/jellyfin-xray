@@ -138,7 +138,8 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             Math.Round(label?.Confidence ?? 0, 3),
             Math.Round(label?.Similarity ?? 0, 3),
             thumbnails,
-            cluster.Appearances.Select(Rounded).ToList());
+            cluster.Appearances.Select(Rounded).ToList(),
+            Signature: FaceSignature.Of(cluster.Embedding));
     }
 
     private static TimeRange Rounded(TimeRange range) => new(Math.Round(range.Start, 3), Math.Round(range.End, 3));

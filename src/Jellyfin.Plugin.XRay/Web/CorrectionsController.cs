@@ -47,6 +47,9 @@ public sealed record SuggestionResponse(
     PersonResponse? Suggested,
     string? User);
 
+/// <param name="Person">Who the face had been fixed to, or null for somebody not in the cast.</param>
+public sealed record LostFixResponse(Guid Id, Guid ItemId, string Title, PersonResponse? Person);
+
 /// <summary>Fixing wrong names: anyone who can watch a title can suggest, admins decide.</summary>
 [ApiController]
 [Route("XRay")]
@@ -205,6 +208,25 @@ public class CorrectionsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> Reject(Guid id, CancellationToken cancellationToken)
         => await corrections.RejectAsync(id, cancellationToken).ConfigureAwait(false) ? NoContent() : NotFound();
+
+    /// <summary>Fixes that could not be repeated when their title was analysed again.</summary>
+    [HttpGet("LostFixes")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<LostFixResponse>>> GetLostFixes(CancellationToken cancellationToken)
+        => (await corrections.GetLostAsync(cancellationToken).ConfigureAwait(false))
+            .Select(fix => libraryManager.FindFor(User, fix.LostFor!.Value) is { } item
+                ? new LostFixResponse(fix.Id, item.Id, LibraryOverview.Describe(item), fix.Fix.Person is { } person ? PersonResponse.Of(person) : null)
+                : null)
+            .OfType<LostFixResponse>()
+            .ToList();
+
+    [HttpDelete("LostFixes/{id}")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult> ForgetLostFix(Guid id, CancellationToken cancellationToken)
+        => await corrections.ForgetLostAsync(id, cancellationToken).ConfigureAwait(false) ? NoContent() : NotFound();
 
     /// <summary>A title the user may see and its result. Rough results are left out, as they cannot be fixed.</summary>
     private async Task<(Video Item, XRayDocument Document)?> FindAsync(Guid itemId, CancellationToken cancellationToken)
