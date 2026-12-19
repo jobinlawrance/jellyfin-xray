@@ -23,7 +23,7 @@ public sealed record XRayResponse(bool Preview, IReadOnlyList<PersonResponse> Pe
 
 [ApiController]
 [Route("XRay")]
-public class XRayController(ILibraryManager libraryManager, ResultStore store, AnalysisStatus status, LibraryOverview overview) : ControllerBase
+public class XRayController(ILibraryManager libraryManager, ResultStore store, SkipFinder skipFinder, AnalysisStatus status, LibraryOverview overview) : ControllerBase
 {
     /// <summary>Who is in each scene of a title.</summary>
     [HttpGet("Items/{itemId}")]
@@ -38,10 +38,12 @@ public class XRayController(ILibraryManager libraryManager, ResultStore store, A
             return NotFound();
         }
 
+        // Asked again because intros are often found only after the analysis.
+        var skip = await skipFinder.FindAsync(item).ConfigureAwait(false);
         return new XRayResponse(
             document.Preview,
             document.People.Select(PersonResponse.Of).ToList(),
-            Timeline.Build(document, Plugin.Settings.MinConfidence).Select(s => new SceneResponse(s.Start, s.End, s.People)).ToList());
+            Timeline.Build(document, Plugin.Settings.MinConfidence, skip).Select(s => new SceneResponse(s.Start, s.End, s.People)).ToList());
     }
 
     /// <summary>What the analysis is doing. Admins only, since it names titles.</summary>

@@ -18,6 +18,7 @@ public class AnalysisTask(
     AnalysisQueue queue,
     CastFinder castFinder,
     TrickplayFinder trickplayFinder,
+    SkipFinder skipFinder,
     ResultStore store,
     PlaybackThrottle throttle,
     AnalysisStatus status,
@@ -143,7 +144,8 @@ public class AnalysisTask(
                 return TitleOutcome.Skipped;
             }
 
-            var document = await analyze(new AnalysisRequest(item.Path, cast, [], store.ProgressPath(item))).ConfigureAwait(false);
+            var skip = await skipFinder.FindAsync(item).ConfigureAwait(false);
+            var document = await analyze(new AnalysisRequest(item.Path, cast, skip, store.ProgressPath(item))).ConfigureAwait(false);
             await store.SaveAsync(item, document, cancellationToken).ConfigureAwait(false);
             return TitleOutcome.Finished;
         }

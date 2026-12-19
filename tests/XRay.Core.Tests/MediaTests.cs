@@ -212,6 +212,28 @@ public class MediaTests
     }
 
     [Fact]
+    public void Timeline_LeavesOutIntrosAndWhoeverIsOnlyInThem()
+    {
+        var document = new XRayDocument
+        {
+            GeneratedAt = default,
+            Duration = 100,
+            Media = new MediaFingerprint(1, default),
+            People = [],
+            Scenes = [new(0, 100)],
+            Clusters =
+            [
+                new(0, 7, 0.9, 0.6, [], [new(0, 10), new(40, 50)]),
+                new(1, 8, 0.9, 0.6, [], [new(22, 28)])
+            ]
+        };
+
+        var segments = Timeline.Build(document, 0.4, [new(20, 30)]);
+
+        Assert.Equal([(0, 20, "7"), (30, 65, "7")], segments.Select(s => (s.Start, s.End, string.Join(',', s.People))));
+    }
+
+    [Fact]
     public void Correction_RenamesOrHidesOneClusterAndSurvivesSaving()
     {
         var document = new XRayDocument

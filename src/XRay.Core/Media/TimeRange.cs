@@ -7,6 +7,31 @@ public readonly record struct TimeRange(double Start, double End)
 
     public bool Contains(double time) => time >= Start && time < End;
 
+    /// <summary>Returns what is left of this range outside <paramref name="others"/>, which must be sorted and apart.</summary>
+    public IEnumerable<TimeRange> Without(IReadOnlyList<TimeRange> others)
+    {
+        var start = Start;
+        foreach (var other in others)
+        {
+            if (other.End <= start || other.Start >= End)
+            {
+                continue;
+            }
+
+            if (other.Start > start)
+            {
+                yield return new TimeRange(start, other.Start);
+            }
+
+            start = other.End;
+        }
+
+        if (start < End)
+        {
+            yield return new TimeRange(start, End);
+        }
+    }
+
     /// <summary>Sorts ranges and joins those that overlap or sit within <paramref name="maxGap"/> seconds.</summary>
     public static IReadOnlyList<TimeRange> Merge(IEnumerable<TimeRange> ranges, double maxGap = 0)
     {

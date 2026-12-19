@@ -40,7 +40,7 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 
 ## v1 scope and behaviour
 
-- Movies **and** TV. TV: match each episode against series regulars + that episode's guest stars; skip intro/recap segments (e.g. from Intro Skipper).
+- Movies **and** TV. TV: match each episode against series regulars + that episode's guest stars; skip intro/recap segments (e.g. from Intro Skipper), read from Jellyfin's media segments both when analysing and when showing names, as they are often found later.
 - Libraries are opted in by admins (they exclude animation, documentaries, home videos, etc.). No genre auto-skip.
 - Backfill order: **newly added first, then recently watched / in progress**.
 - **Throttle** analysis while anyone is streaming or transcoding.

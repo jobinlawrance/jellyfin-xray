@@ -65,7 +65,9 @@ Needs the .NET 9 and .NET 10 SDKs and ffmpeg 7 or newer.
 4. Faces are grouped across the title. Two faces in one frame are never grouped.
 5. Frames that look alike and sit close together are joined into scenes. People are listed from when they appear until
    about 15 seconds after they leave.
-6. Groups are matched to this title's cast only. Side profiles that match no portrait can borrow a name from a group
+6. An episode's intro and recap are left out where Jellyfin knows them, for example from the Intro Skipper plugin. It
+   does not matter whether they are found before or after the analysis.
+7. Groups are matched to this title's cast only. Side profiles that match no portrait can borrow a name from a group
    they clearly resemble. Anyone else stays unidentified.
 
 ## Development

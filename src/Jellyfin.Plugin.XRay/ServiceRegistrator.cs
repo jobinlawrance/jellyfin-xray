@@ -17,6 +17,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<CorrectionService>();
         serviceCollection.AddSingleton<CastFinder>();
         serviceCollection.AddSingleton<TrickplayFinder>();
+        serviceCollection.AddSingleton<SkipFinder>();
         serviceCollection.AddSingleton<LibraryOverview>();
         serviceCollection.AddSingleton<AnalysisQueue>();
         serviceCollection.AddSingleton<PlaybackThrottle>();

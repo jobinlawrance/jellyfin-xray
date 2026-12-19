@@ -24,12 +24,16 @@ public static class Timeline
     /// </summary>
     /// <param name="document">The analysis.</param>
     /// <param name="minConfidence">Clusters below this are hidden, as are unidentified ones.</param>
-    public static IReadOnlyList<XRaySegment> Build(XRayDocument document, double minConfidence)
+    /// <param name="skip">Ranges to leave out, such as intros. Being seen only there does not count.</param>
+    public static IReadOnlyList<XRaySegment> Build(XRayDocument document, double minConfidence, IReadOnlyList<TimeRange>? skip = null)
     {
+        skip = TimeRange.Merge(skip ?? []);
         var stays = document.Clusters
             .Where(c => c.IsShown(minConfidence))
             .GroupBy(c => c.PersonId!.Value, c => c.Appearances)
-            .SelectMany(person => Stays(person.SelectMany(a => a), document.Scenes).Select(range => (Person: person.Key, Range: range)))
+            .SelectMany(person => Stays(person.SelectMany(a => a).SelectMany(a => a.Without(skip)), document.Scenes)
+                .SelectMany(stay => stay.Without(skip))
+                .Select(range => (Person: person.Key, Range: range)))
             .ToList();
         var changes = stays.SelectMany(s => new[] { s.Range.Start, s.Range.End }).Distinct().Order().ToList();
         return changes
