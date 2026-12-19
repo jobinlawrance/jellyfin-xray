@@ -25,7 +25,7 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 ## Pipeline (per movie or episode, scheduled task)
 
 1. **Quick pass over every title first:** a rough result from the trickplay images Jellyfin already has (320 px, every 10 s; under a minute a film). Marked `preview` in the JSON, shown to viewers, replaced by step 2.
-2. **Full pass, reading the video once:** only keyframes are decoded when they are at most 4 s apart on average; otherwise everything is decoded and a frame taken every 2 s. Do not go back to finding every shot first: it took 3-4 times as long for nearly the same result. What was seen is logged in `<data>/xray/progress` so a restart carries on.
+2. **Full pass, reading the video once:** only keyframes are decoded when they are at most 4 s apart on average; otherwise everything is decoded and a frame taken every 2 s. Do not go back to finding every shot first: it took 3-4 times as long for nearly the same result. Do not raise the 4 s limit either: some files have a keyframe exactly every 5 s wherever the cuts are, and using only those listed people for 15% less time on a full film. What was seen is logged in `<data>/xray/progress` so a restart carries on.
 3. Detect + embed faces: InsightFace SCRFD + ArcFace (`buffalo_l`), ONNX. Non-commercial model licence is accepted. Models are **downloaded on first run**, not bundled.
 4. Cluster faces across the title; scenes come from how alike nearby frames look.
 5. **Label clusters against this title's cast only** (closed set, not open celebrity recognition). Billing order as prior; Hungarian assignment.
