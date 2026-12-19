@@ -1,16 +1,7 @@
 // Shows who is in the current scene over Jellyfin's web player, while it is paused or its controls are visible.
 
-interface Person { Id?: string; Name: string; Role?: string }
-interface Scene { Start: number; End: number; People: number[] }
-interface XRay { People: Person[]; Scenes: Scene[] }
-interface ApiClient {
-    getUrl(path: string, query?: Record<string, string | number>): string;
-    getJSON(url: string): Promise<XRay>;
-}
-
-declare global {
-    interface Window { ApiClient?: ApiClient }
-}
+import { type Person, type Scene, type XRay, getXRay, portraitUrl } from './api';
+import { FIX_STYLE, closeFix, openFix } from './fix';
 
 const REFRESH_MS = 250;
 const STYLE = `
@@ -24,6 +15,7 @@ const STYLE = `
 .xray strong,.xray span{display:block;overflow-wrap:anywhere}
 .xray strong{font-weight:600}
 .xray span{opacity:.75;font-size:.9em}
+.xray button{font:inherit;font-size:.9em;color:#fff;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.4);border-radius:.4em;padding:.45em .9em;cursor:pointer}
 @media (max-width:40em){.xray{left:.8em;font-size:.85em;width:60vw}}`;
 
 let panel: HTMLElement | undefined;
@@ -42,11 +34,15 @@ function playingItemId(): string | undefined {
 }
 
 async function load(id: string | undefined): Promise<void> {
+    if (id !== itemId) {
+        data = undefined;
+        closeFix();
+    }
+
     itemId = id;
-    data = undefined;
-    if (!id || !window.ApiClient) return;
+    if (!id) return;
     try {
-        const result = await window.ApiClient.getJSON(window.ApiClient.getUrl(`XRay/Items/${id}`));
+        const result = await getXRay(id);
         // Another title may have started in the meantime.
         if (itemId === id) data = result;
     } catch {
@@ -54,15 +50,25 @@ async function load(id: string | undefined): Promise<void> {
     }
 }
 
+/** Pauses first, so that the people being fixed stay on screen. */
+function fix(): void {
+    const video = document.querySelector<HTMLVideoElement>('.videoPlayerContainer video');
+    if (!video || !itemId) return;
+    const id = itemId;
+    video.pause();
+    void openFix(id, video.currentTime, () => { if (itemId === id) void load(id); });
+}
+
 function describe(person: Person): HTMLLIElement {
     const row = document.createElement('li');
     const blank = document.createElement('div');
     blank.className = 'xray-blank';
-    if (person.Id && window.ApiClient) {
+    const portrait = portraitUrl(person);
+    if (portrait) {
         const picture = document.createElement('img');
         picture.alt = '';
         picture.onerror = () => picture.replaceWith(blank);
-        picture.src = window.ApiClient.getUrl(`Items/${person.Id}/Images/Primary`, { fillWidth: 136, fillHeight: 168, quality: 90 });
+        picture.src = portrait;
         row.append(picture);
     } else {
         row.append(blank);
@@ -82,10 +88,10 @@ function describe(person: Person): HTMLLIElement {
     return row;
 }
 
-function render(scene: Scene, people: Person[]): void {
+function render(scene: Scene, { People: people, Preview: preview }: XRay): void {
     if (!panel) {
         const style = document.createElement('style');
-        style.textContent = STYLE;
+        style.textContent = STYLE + FIX_STYLE;
         document.head.append(style);
         panel = document.createElement('aside');
         panel.className = 'xray';
@@ -101,6 +107,14 @@ function render(scene: Scene, people: Person[]): void {
     // The list now changes within a scene, so leave it where the viewer scrolled to.
     const scrolled = panel.scrollTop;
     panel.replaceChildren(heading, list);
+    if (!preview) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Fix names';
+        button.addEventListener('click', fix);
+        panel.append(button);
+    }
+
     panel.scrollTop = scrolled;
 }
 
@@ -111,7 +125,7 @@ function update(): void {
 
     const scene = video ? data?.Scenes.find(s => video.currentTime >= s.Start && video.currentTime < s.End) : undefined;
     if (video && data && scene) {
-        if (scene !== shown) render(scene, data.People);
+        if (scene !== shown) render(scene, data);
         shown = scene;
         // Only what is inside the full-screen element can be seen.
         const host = document.fullscreenElement ?? document.body;
@@ -126,4 +140,3 @@ function update(): void {
 }
 
 setInterval(update, REFRESH_MS);
-export {};

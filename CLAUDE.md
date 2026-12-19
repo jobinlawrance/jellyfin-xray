@@ -29,7 +29,7 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 3. Detect + embed faces: InsightFace SCRFD + ArcFace (`buffalo_l`), ONNX. Non-commercial model licence is accepted. Models are **downloaded on first run**, not bundled.
 4. Cluster faces across the title; scenes come from how alike nearby frames look.
 5. **Label clusters against this title's cast only** (closed set, not open celebrity recognition). Billing order as prior; Hungarian assignment.
-6. Corrections: **any user can suggest, admins approve**; one fix relabels a whole cluster.
+6. Corrections: **any user can suggest, admins approve**; one fix relabels a whole cluster. Approved fixes are written into the X-Ray JSON (`corrected`), waiting ones are in `<data>/xray/suggestions.json`. Only full results can be fixed, since cluster numbers change with every analysis. Fixes do not yet carry over when the file is replaced.
 7. Write X-Ray JSON: segments → TMDB person IDs.
 
 ### Cast and reference images

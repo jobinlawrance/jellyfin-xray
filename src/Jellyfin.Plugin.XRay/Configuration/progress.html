@@ -6,6 +6,12 @@
     #XRayProgressPage progress{width:100%;height:.6em;accent-color:#00a4dc}
     #XRayProgressPage table{width:100%;border-collapse:collapse}
     #XRayProgressPage td,#XRayProgressPage th{text-align:left;padding:.5em .8em .5em 0;border-bottom:1px solid rgba(128,128,128,.3)}
+    #XRayFixes section{display:flex;flex-wrap:wrap;gap:.8em 1.5em;align-items:center;padding:.8em 0;border-bottom:1px solid rgba(128,128,128,.3)}
+    #XRayFixes p{margin:.2em 0}
+    #XRayFixes .xray-text{flex:1 1 18em}
+    #XRayFixes .xray-pictures{display:flex;gap:.4em}
+    #XRayFixes .xray-pictures div{width:4.8em;height:6em;border-radius:.3em;background:rgba(128,128,128,.3) center/cover}
+    #XRayFixes .xray-pictures .xray-portrait{margin-left:1em}
   </style>
   <div data-role="content">
     <div class="content-primary">
@@ -17,6 +23,10 @@
       <p id="XRayRun"></p>
       <button is="emby-button" type="button" id="XRayToggle" class="raised block emby-button"><span></span></button>
       <p><a is="emby-linkbutton" class="button-link emby-button" href="#/configurationpage?name=X-Ray">Settings</a></p>
+      <div id="XRayFixesSection" hidden><h2>Suggested fixes</h2>
+        <p>The last picture in each row is the suggested person's own photo. Approving a fix changes the name for everyone.</p>
+        <div id="XRayFixes"></div>
+      </div>
       <div id="XRayNextSection"><h2>Up next</h2><ul id="XRayNext"></ul></div>
       <div id="XRayResultsSection"><h2>Titles with X-Ray</h2>
         <table><thead><tr><th>Title</th><th>X-Ray</th><th>Made</th></tr></thead><tbody id="XRayResults"></tbody></table>
@@ -33,6 +43,7 @@
       var timer = 0;
       var titles = null;
       var titlesKey = '';
+      var fixesKey = '';
       var maxRows = 200;
       var problems = { Skipped: 'Skipped: the cast has no photos', Failed: 'Failed: see the Jellyfin log' };
 
@@ -125,6 +136,69 @@
         }));
       }
 
+      function add(parent, tag, text, className) {
+        var child = document.createElement(tag);
+        if (text) child.textContent = text;
+        if (className) child.className = className;
+        parent.append(child);
+        return child;
+      }
+
+      function showFix(fix) {
+        var row = document.createElement('section');
+        var pictures = add(row, 'div', '', 'xray-pictures');
+        for (var i = 0; i < Math.min(fix.Pictures, 3); i++) loadPicture(add(pictures, 'div'), fix, i);
+        if (fix.Suggested && fix.Suggested.Id) {
+          add(pictures, 'div', '', 'xray-portrait').style.backgroundImage =
+            'url("' + ApiClient.getUrl('Items/' + fix.Suggested.Id + '/Images/Primary', { fillWidth: 136, fillHeight: 168, quality: 90 }) + '")';
+        }
+
+        var text = add(row, 'div', '', 'xray-text');
+        add(text, 'p', (fix.Current ? fix.Current.Name : 'No name') + ' \u2192 ' + (fix.Suggested ? fix.Suggested.Name : 'Nobody in the cast (hide the name)'));
+        add(text, 'p', fix.Title + (fix.User ? ', suggested by ' + fix.User : ''), 'fieldDescription');
+
+        var buttons = add(row, 'div');
+        var decide = function (label, className, type, path) {
+          // Jellyfin replaces createElement with a version that only takes the older, plain form of this.
+          var choice = document.createElement('button', 'emby-button');
+          choice.type = 'button';
+          choice.className = 'raised emby-button ' + className;
+          add(choice, 'span', label);
+          choice.addEventListener('click', function () {
+            buttons.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+            ApiClient.ajax({ type: type, url: ApiClient.getUrl('XRay/Suggestions/' + fix.Id + path) }).catch(function () {
+              Dashboard.alert('That did not work. The title may have been analysed again since, or somebody else has already decided.');
+            }).then(function () { fixesKey = ''; loadFixes(); });
+          });
+          buttons.append(choice);
+        };
+        decide('Approve', 'button-submit', 'POST', '/Approve');
+        decide('Reject', '', 'DELETE', '');
+        return row;
+      }
+
+      // Needs the sign-in header, so it cannot simply be the address of a picture.
+      function loadPicture(target, fix, index) {
+        ApiClient.ajax({
+          type: 'GET',
+          url: ApiClient.getUrl('XRay/Items/' + fix.ItemId + '/Faces/' + fix.FaceId + '/Pictures/' + index, { version: fix.Version })
+        }).then(function (response) { return response.blob(); }).then(function (picture) {
+          var reader = new FileReader();
+          reader.onload = function () { target.style.backgroundImage = 'url("' + reader.result + '")'; };
+          reader.readAsDataURL(picture);
+        }).catch(function () { /* The grey placeholder stays. */ });
+      }
+
+      function loadFixes() {
+        return ApiClient.getJSON(ApiClient.getUrl('XRay/Suggestions')).then(function (fixes) {
+          var key = JSON.stringify(fixes);
+          if (key === fixesKey) return;
+          fixesKey = key;
+          find('XRayFixesSection').hidden = !fixes.length;
+          find('XRayFixes').replaceChildren.apply(find('XRayFixes'), fixes.map(showFix));
+        });
+      }
+
       // Reads the whole library, so only when something has changed.
       function loadTitles(run) {
         var key = [task.State, run.Stage, run.Finished, run.Skipped, run.Failed].join();
@@ -158,7 +232,7 @@
           .then(refresh);
       });
       page.addEventListener('pagehide', function () { clearTimeout(timer); });
-      page.addEventListener('pageshow', function () { titlesKey = ''; refresh(); });
+      page.addEventListener('pageshow', function () { titlesKey = ''; refresh(); loadFixes().catch(function () { /* Shown again next time. */ }); });
     })();
   </script>
 </div>

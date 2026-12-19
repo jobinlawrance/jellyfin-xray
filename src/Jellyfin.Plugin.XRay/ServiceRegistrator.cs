@@ -1,4 +1,5 @@
 using Jellyfin.Plugin.XRay.Analysis;
+using Jellyfin.Plugin.XRay.Corrections;
 using Jellyfin.Plugin.XRay.Web;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Plugins;
@@ -13,6 +14,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
     {
         serviceCollection.AddSingleton<ResultStore>();
         serviceCollection.AddSingleton<AnalysisStatus>();
+        serviceCollection.AddSingleton<CorrectionService>();
         serviceCollection.AddSingleton<CastFinder>();
         serviceCollection.AddSingleton<TrickplayFinder>();
         serviceCollection.AddSingleton<LibraryOverview>();

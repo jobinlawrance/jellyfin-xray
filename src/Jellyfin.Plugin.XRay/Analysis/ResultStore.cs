@@ -63,17 +63,15 @@ public class ResultStore(IApplicationPaths paths, ILogger<ResultStore> logger)
         }
     }
 
-    private static string PathNextTo(BaseItem item) => Path.ChangeExtension(item.Path, ".xray.json");
-
-    /// <summary>Writes to a temporary file first, so a crash never leaves half a result.</summary>
-    private static async Task WriteAsync(string path, XRayDocument document, CancellationToken cancellationToken)
+    /// <summary>Writes to a temporary file first, so a crash never leaves half a file.</summary>
+    internal static async Task WriteAsync<T>(string path, T content, CancellationToken cancellationToken)
     {
         var temporary = path + ".tmp";
         try
         {
             await using (var stream = File.Create(temporary))
             {
-                await JsonSerializer.SerializeAsync(stream, document, XRayDocument.JsonOptions, cancellationToken).ConfigureAwait(false);
+                await JsonSerializer.SerializeAsync(stream, content, XRayDocument.JsonOptions, cancellationToken).ConfigureAwait(false);
             }
 
             File.Move(temporary, path, overwrite: true);
@@ -84,6 +82,8 @@ public class ResultStore(IApplicationPaths paths, ILogger<ResultStore> logger)
             throw;
         }
     }
+
+    private static string PathNextTo(BaseItem item) => Path.ChangeExtension(item.Path, ".xray.json");
 
     /// <summary>The best result for the file as it is now: a full one wherever it is, or else a preview.</summary>
     private async Task<(string Path, XRaySummary Summary)?> FindAsync(BaseItem item, CancellationToken cancellationToken)

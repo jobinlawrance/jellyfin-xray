@@ -1,7 +1,6 @@
 using System.Reflection;
 using Jellyfin.Plugin.XRay.Analysis;
 using MediaBrowser.Common.Api;
-using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -11,12 +10,16 @@ using XRay.Core.Models;
 namespace Jellyfin.Plugin.XRay.Web;
 
 /// <param name="Id">The person's Jellyfin item ID, for their picture.</param>
-public sealed record PersonResponse(string? Id, string Name, string? Role);
+public sealed record PersonResponse(string? Id, string Name, string? Role)
+{
+    internal static PersonResponse Of(XRayPerson person) => new(person.JellyfinId, person.Name, person.Role);
+}
 
 /// <param name="People">Indexes into <see cref="XRayResponse.People"/>, in billing order.</param>
 public sealed record SceneResponse(double Start, double End, IReadOnlyList<int> People);
 
-public sealed record XRayResponse(IReadOnlyList<PersonResponse> People, IReadOnlyList<SceneResponse> Scenes);
+/// <param name="Preview">True for a rough result, whose names cannot be fixed yet.</param>
+public sealed record XRayResponse(bool Preview, IReadOnlyList<PersonResponse> People, IReadOnlyList<SceneResponse> Scenes);
 
 [ApiController]
 [Route("XRay")]
@@ -29,16 +32,15 @@ public class XRayController(ILibraryManager libraryManager, ResultStore store, A
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<XRayResponse>> GetItem(Guid itemId, CancellationToken cancellationToken)
     {
-        // Passing the user applies their library access and parental controls. API keys have no user.
-        _ = Guid.TryParse(User.FindFirst("Jellyfin-UserId")?.Value, out var userId);
-        var item = userId == Guid.Empty ? libraryManager.GetItemById<Video>(itemId) : libraryManager.GetItemById<Video>(itemId, userId);
-        if (item is null || await store.LoadAsync(item, cancellationToken).ConfigureAwait(false) is not { } document)
+        if (libraryManager.FindFor(User, itemId) is not { } item
+            || await store.LoadAsync(item, cancellationToken).ConfigureAwait(false) is not { } document)
         {
             return NotFound();
         }
 
         return new XRayResponse(
-            document.People.Select(p => new PersonResponse(p.JellyfinId, p.Name, p.Role)).ToList(),
+            document.Preview,
+            document.People.Select(PersonResponse.Of).ToList(),
             Timeline.Build(document, Plugin.Settings.MinConfidence).Select(s => new SceneResponse(s.Start, s.End, s.People)).ToList());
     }
 

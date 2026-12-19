@@ -3,7 +3,7 @@
 Shows which actors are on screen, and when, for movies and TV episodes. Everything is computed locally.
 
 **Status:** early. The plugin analyses films and episodes and shows who is in the current scene in Jellyfin's web player.
-Correcting wrong names is not built yet. Other apps (Android TV, Infuse, Swiftfin) show nothing.
+Anyone can suggest a fix for a wrong name, and admins approve it. Other apps (Android TV, Infuse, Swiftfin) show nothing.
 
 ## Install the plugin
 
@@ -19,7 +19,16 @@ Needs Jellyfin 12.4 or 10.11.11 on 64-bit Intel/AMD Linux.
 
 Turning on **trickplay** for a library in Jellyfin gives its titles a rough X-Ray much sooner.
 
-To build it yourself instead, run `./package.sh` (needs the .NET 9 and .NET 10 SDKs, Node.js and Python 3) and copy the
+## Fix a wrong name
+
+Pause the video and click **Fix names** under the list of people. Each row shows one person found in the title; pick who
+it really is. An admin's change applies at once. Anyone else's waits under **Suggested fixes** on the dashboard's
+**X-Ray** page. Fixing one row changes that person's name everywhere in the title, but not in other episodes. Names can
+only be fixed once the full analysis is done, and replacing the video file starts again without the fixes.
+
+## Build it yourself
+
+Run `./package.sh` (needs the .NET 9 and .NET 10 SDKs, Node.js and Python 3) and copy the
 `X-Ray_<version>` folder for your server from `dist/` into Jellyfin's `plugins` folder.
 
 Results are saved beside each video as `<name>.xray.json`, or in Jellyfin's data folder if the media is read-only.
