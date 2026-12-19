@@ -1,3 +1,5 @@
+<img src="logo.svg" alt="" width="96">
+
 # Jellyfin X-Ray
 
 Shows which actors are on screen, and when, for movies and TV episodes. Everything is computed locally.
@@ -73,6 +75,8 @@ Needs the .NET 9 and .NET 10 SDKs and ffmpeg 7 or newer.
 To release, set `BaseVersion` in `Directory.Build.props`, commit, and push a matching tag such as `v0.1.0`. GitHub
 then builds both packages and the manifest that Jellyfin reads.
 
+`logo.png` is `logo.svg` drawn at 512 x 512, because Jellyfin needs a bitmap.
+
 ## Licence
 
-Code: GPL-3.0. The InsightFace models are for non-commercial use only and are downloaded, not included.
+Code and logo: GPL-3.0. The InsightFace models are for non-commercial use only and are downloaded, not included.

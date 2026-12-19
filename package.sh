@@ -23,6 +23,7 @@ package() { # <.NET version> <plugin version> <Jellyfin series> <oldest Jellyfin
         cp "src/Jellyfin.Plugin.XRay/bin/Release/$1/linux-x64/$file" "$out/"
     done
     cp src/XRay.GpuWorker/bin/Release/net10.0/linux-x64/publish/xray-gpu "$out/"
+    cp logo.png "$out/"
     python3 - "$out" "$2" "$4" "$address" <<'PY'
 import datetime, hashlib, json, pathlib, sys, zipfile
 
@@ -36,13 +37,15 @@ about = {
     "category": "General",
 }
 now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-(folder / "meta.json").write_text(json.dumps({**about, "version": version, "targetAbi": abi, "timestamp": now}, indent=2))
+(folder / "meta.json").write_text(json.dumps({**about, "imagePath": "logo.png", "version": version, "targetAbi": abi, "timestamp": now}, indent=2))
 
 package = pathlib.Path("dist") / f"x-ray_{version}.zip"
 with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
     for file in sorted(folder.iterdir()):
         archive.write(file, file.name)
 
+# Jellyfin shows this picture in its list of plugins, before and after installing.
+about["imageUrl"] = "https://raw.githubusercontent.com/jobinlawrance/jellyfin-xray/main/logo.png"
 manifest = pathlib.Path("dist/manifest.json")
 plugins = json.loads(manifest.read_text()) if manifest.exists() else [{**about, "versions": []}]
 plugins[0].update(about)
