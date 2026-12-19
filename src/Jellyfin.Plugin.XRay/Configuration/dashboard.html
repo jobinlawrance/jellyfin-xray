@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html>
+<body>
+<div id="XRayPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox,emby-linkbutton">
+  <style>
+    #XRayPage{--xray-accent:#00a4dc;--xray-good:#43a047;--xray-rough:#f9a825;--xray-bad:#e53935;--xray-line:rgba(128,128,128,.25);--xray-fill:rgba(128,128,128,.12)}
+    #XRayPage [hidden]{display:none!important}
+    #XRayPage .xray-wrap{max-width:64em}
+    #XRayPage .xray-top{display:flex;flex-wrap:wrap;align-items:center;gap:.6em 1em;margin:0 0 1em}
+    #XRayPage .xray-top h1{margin:0;flex:1 1 auto}
+    #XRayPage .xray-top button{margin:0}
+    #XRayPage .xray-tabs{display:flex;gap:.3em;margin-bottom:1.5em;border-bottom:1px solid var(--xray-line);overflow-x:auto}
+    #XRayPage .xray-tabs button{flex:none;padding:.8em 1.1em;border:0;border-bottom:3px solid transparent;background:none;color:inherit;font:inherit;opacity:.75;cursor:pointer}
+    #XRayPage .xray-tabs button:hover{opacity:1;background:var(--xray-fill)}
+    #XRayPage .xray-tabs button[aria-selected=true]{opacity:1;border-bottom-color:var(--xray-accent)}
+    #XRayPage .xray-tabs button:focus-visible,#XRayPage .xray-filters button:focus-visible{outline:2px solid var(--xray-accent);outline-offset:-2px}
+    #XRayPage .xray-badge{display:inline-block;min-width:1.5em;margin-left:.5em;padding:.1em .4em;border-radius:1em;background:var(--xray-accent);color:#000;font-size:.8em;font-weight:600;text-align:center}
+    #XRayPage .xray-card{padding:1.2em 1.4em;margin-bottom:1.2em;border-radius:.6em;background:var(--xray-fill)}
+    #XRayPage .xray-card h2{margin:0 0 .3em;font-size:1.25em}
+    #XRayPage .xray-card p{margin:.3em 0}
+    #XRayPage .xray-quiet{opacity:.75}
+    #XRayPage progress{display:block;width:100%;height:.5em;margin:1em 0 .8em;accent-color:var(--xray-accent)}
+    #XRayPage .xray-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:1em;margin-bottom:1.2em}
+    #XRayPage .xray-tile{padding:1em 1.2em;border-radius:.6em;background:var(--xray-fill)}
+    #XRayPage .xray-tile b{display:block;font-size:2em;line-height:1.2}
+    #XRayPage .xray-dot::before{content:"";display:inline-block;width:.6em;height:.6em;margin-right:.5em;border-radius:50%;background:rgba(128,128,128,.7)}
+    #XRayPage .xray-dot.Analysed::before{background:var(--xray-good)}
+    #XRayPage .xray-dot.Preview::before{background:var(--xray-rough)}
+    #XRayPage .xray-dot.Problem::before{background:var(--xray-bad)}
+    #XRayPage .xray-dot.Now::before{background:var(--xray-accent)}
+    #XRayPage .xray-card ol{margin:.5em 0 0;padding-left:1.4em}
+    #XRayPage .xray-card li{padding:.25em 0}
+    #XRayPage .xray-filters{display:flex;flex-wrap:wrap;gap:.5em;align-items:center;margin-bottom:1em}
+    #XRayPage .xray-filters input{flex:1 1 14em;min-width:0;padding:.65em .9em;border:1px solid var(--xray-line);border-radius:.4em;background:var(--xray-fill);color:inherit;font:inherit}
+    #XRayPage .xray-filters button{padding:.55em 1em;border:1px solid var(--xray-line);border-radius:2em;background:none;color:inherit;font:inherit;cursor:pointer}
+    #XRayPage .xray-filters button[aria-pressed=true]{border-color:var(--xray-accent);background:rgba(0,164,220,.2)}
+    #XRayPage .xray-row{display:flex;flex-wrap:wrap;gap:.6em 1.2em;align-items:center;padding:.7em .2em;border-bottom:1px solid var(--xray-line)}
+    #XRayPage .xray-row>.xray-text{flex:1 1 15em;min-width:0}
+    #XRayPage .xray-row p{margin:.15em 0}
+    #XRayPage .xray-row a{color:inherit;font-weight:600;text-decoration:none}
+    #XRayPage .xray-row a:hover{text-decoration:underline}
+    #XRayPage .xray-state{flex:0 1 17em}
+    #XRayPage .xray-date{flex:0 0 8em;text-align:right}
+    #XRayPage .xray-pictures{display:flex;gap:.4em;align-items:center}
+    #XRayPage .xray-pictures div{width:4.8em;height:6em;border-radius:.4em;background:rgba(128,128,128,.3) center/cover}
+    #XRayPage .xray-pictures span{padding:0 .3em;opacity:.6}
+    #XRayPage .xray-actions{display:flex;gap:.3em}
+    #XRayPage .xray-empty{padding:2.5em 1em;text-align:center}
+    #XRayPage .xray-poster{flex:none;width:2.4em;height:3.4em;border-radius:.3em;background:rgba(128,128,128,.3);object-fit:cover}
+    #XRayPage form{max-width:none;margin:0}
+    #XRayPage .xray-card .checkboxContainer{margin:.8em 0 0}
+    @media (max-width:40em){#XRayPage .xray-date{text-align:left}}
+  </style>
+  <div data-role="content">
+    <div class="content-primary xray-wrap">
+      <div class="xray-top">
+        <h1>X-Ray</h1>
+        <button is="emby-button" type="button" id="XRayToggle" class="raised emby-button" disabled><span>Analyse now</span></button>
+      </div>
+      <div class="xray-tabs" role="tablist" aria-label="X-Ray">
+        <button type="button" role="tab" id="XRayTabOverview" aria-controls="XRayOverview">Overview</button>
+        <button type="button" role="tab" id="XRayTabTitles" aria-controls="XRayTitles">Titles</button>
+        <button type="button" role="tab" id="XRayTabFixes" aria-controls="XRayFixes">Name fixes<span class="xray-badge" id="XRayFixCount" hidden></span></button>
+        <button type="button" role="tab" id="XRayTabSettings" aria-controls="XRaySettings">Settings</button>
+      </div>
+
+      <div role="tabpanel" id="XRayOverview" aria-labelledby="XRayTabOverview" hidden>
+        <div class="xray-card">
+          <h2 id="XRayNow" role="status">Loading</h2>
+          <progress id="XRayBar" max="1" aria-label="Current step" hidden></progress>
+          <p id="XRayDetail"></p>
+          <p id="XRayRun" class="xray-quiet"></p>
+        </div>
+        <div class="xray-tiles" id="XRayTiles"></div>
+        <div class="xray-card" id="XRayNextSection" hidden><h2>Up next</h2><ol id="XRayNext"></ol></div>
+      </div>
+
+      <div role="tabpanel" id="XRayTitles" aria-labelledby="XRayTabTitles" hidden>
+        <div class="xray-filters">
+          <input type="search" id="XRaySearch" placeholder="Search titles" aria-label="Search titles" />
+          <div class="xray-filters" id="XRayFilters" role="group" aria-label="Show" style="margin:0"></div>
+        </div>
+        <div id="XRayResults"></div>
+        <p id="XRayNoResults" class="xray-empty xray-quiet" hidden></p>
+        <button is="emby-button" type="button" id="XRayMore" class="raised emby-button" hidden><span>Show more</span></button>
+      </div>
+
+      <div role="tabpanel" id="XRayFixes" aria-labelledby="XRayTabFixes" hidden>
+        <div id="XRaySuggestedSection" hidden>
+          <h2>Waiting for you</h2>
+          <p class="xray-quiet">Suggested by viewers. The picture after the arrow is the suggested person's own photo. Approving a fix changes the name for everyone.</p>
+          <div id="XRaySuggested"></div>
+        </div>
+        <div id="XRayLostSection" hidden>
+          <h2>Not carried over</h2>
+          <p class="xray-quiet">These titles were analysed again, and nobody in the new result clearly matched the person that had been fixed. Open the title and use <b>Fix names</b> in the player if the name is still wrong.</p>
+          <div id="XRayLost"></div>
+        </div>
+        <p id="XRayNoFixes" class="xray-empty xray-quiet">Nothing needs your attention. Fixes that viewers suggest while watching show up here.</p>
+      </div>
+
+      <div role="tabpanel" id="XRaySettings" aria-labelledby="XRayTabSettings" hidden>
+        <form id="XRayForm">
+          <div class="xray-card">
+            <h2>Libraries to analyse</h2>
+            <p class="xray-quiet">Choose live-action films and shows. Animation, documentaries and home videos rarely work, because faces are matched to the cast's photos.</p>
+            <div id="XRayLibraries"></div>
+          </div>
+          <div class="xray-card">
+            <h2>Performance</h2>
+            <div class="checkboxContainer checkboxContainer-withDescription">
+              <label><input is="emby-checkbox" type="checkbox" id="XRayUseGpu" /><span>Use the GPU when possible</span></label>
+              <div class="fieldDescription checkboxFieldDescription">Works with Intel GPUs on Linux and downloads about 130 MB the first time. Anything the GPU can't do runs on the CPU.</div>
+            </div>
+          </div>
+          <div class="xray-card">
+            <h2>Schedule</h2>
+            <p>Runs every night at 2:00, which you can change under <a is="emby-linkbutton" class="button-link emby-button" href="#/dashboard/tasks">Scheduled Tasks</a>.</p>
+            <p class="xray-quiet">The first run downloads about 290 MB of face models, which are for non-commercial use only.</p>
+          </div>
+          <button is="emby-button" type="submit" class="raised button-submit block emby-button"><span>Save</span></button>
+        </form>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var pluginId = '4ad3cb05-0b52-4a3c-93a5-6f0f1a0c7f0e';
+      var page = document.querySelector('#XRayPage');
+      var find = function (id) { return page.querySelector('#' + id); };
+      var button = find('XRayToggle');
+      var tabs = Array.from(page.querySelectorAll('[role=tab]'));
+      var pageSize = 100;
+      var problems = { Skipped: 'Skipped: the cast has no photos', Failed: 'Failed: see the Jellyfin log' };
+      var filters = [['', 'All'], ['Analysed', 'Analysed'], ['Preview', 'Rough'], ['Waiting', 'Waiting'], ['Problem', 'Problems']];
+      var task = null;
+      var run = null;
+      var timer = 0;
+      var titles = null;
+      var titlesKey = '';
+      var rowsKey = '';
+      var fixesKey = '';
+      var filter = '';
+      var shown = pageSize;
+
+      function add(parent, tag, text, className) {
+        var child = document.createElement(tag);
+        if (text) child.textContent = text;
+        if (className) child.className = className;
+        parent.append(child);
+        return child;
+      }
+
+      function addButton(parent, label, className, action) {
+        // Jellyfin replaces createElement with a version that only takes the older, plain form of this.
+        var created = document.createElement('button', 'emby-button');
+        created.type = 'button';
+        created.className = 'raised emby-button ' + className;
+        add(created, 'span', label);
+        created.addEventListener('click', action);
+        parent.append(created);
+        return created;
+      }
+
+      function addTitleLink(parent, id, title) {
+        add(add(parent, 'p'), 'a', title).href = '#/details?id=' + id;
+      }
+
+      // Tabs
+
+      function openTab(tab) {
+        tabs.forEach(function (t) {
+          var chosen = t === tab;
+          t.setAttribute('aria-selected', chosen);
+          t.tabIndex = chosen ? 0 : -1;
+          find(t.getAttribute('aria-controls')).hidden = !chosen;
+        });
+      }
+
+      tabs.forEach(function (tab, i) {
+        tab.addEventListener('click', function () { openTab(tab); });
+        tab.addEventListener('keydown', function (event) {
+          var step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+          if (!step) return;
+          event.preventDefault();
+          event.stopPropagation();
+          var next = tabs[(i + step + tabs.length) % tabs.length];
+          openTab(next);
+          next.focus();
+        });
+      });
+
+      // Overview
+
+      function megabytes(bytes) { return Math.round(bytes / 1e6) + ' MB'; }
+
+      function time(seconds) {
+        seconds = Math.max(0, Math.round(seconds));
+        return seconds < 60 ? seconds + ' s' : Math.floor(seconds / 60) + ' min ' + (seconds % 60) + ' s';
+      }
+
+      // Returns a heading, a line of detail, and how full the bar is (null while that is unknown).
+      function describe() {
+        switch (run.Stage) {
+          case 'FindingTitles': return ['Looking for titles to analyse', '', null];
+          case 'Downloading':
+            return ['Downloading ' + run.Download.Name,
+              megabytes(run.Download.Received) + (run.Download.Size ? ' of ' + megabytes(run.Download.Size) : '') + '. This only happens once.',
+              run.Download.Size ? run.Download.Received / run.Download.Size : null];
+          case 'LoadingModels': return ['Getting face recognition ready', '', null];
+          default:
+            if (!run.Title) return ['Moving to the next title', '', null];
+            return [(run.Stage === 'Previewing' ? 'Quick look at ' : 'Analysing ') + run.Title,
+              Math.floor(run.TitleProgress * 100) + '% on the ' + (run.UsesGpu ? 'GPU' : 'CPU') + ', running for ' +
+              time((Date.now() - Date.parse(run.TitleStartedUtc)) / 1000) + '.',
+              run.TitleProgress];
+        }
+      }
+
+      function idleText() {
+        var last = task.LastExecutionResult;
+        if (!last) return 'Not run yet';
+        var ended = new Date(last.EndTimeUtc).toLocaleString();
+        return last.Status === 'Completed' ? 'Last finished ' + ended
+          : last.Status === 'Failed' ? 'Failed ' + ended + '. See the Jellyfin log'
+          : 'Stopped ' + ended;
+      }
+
+      function waitingText() {
+        if (!titles) return '';
+        if (!titles.length) return 'No titles yet. Choose libraries under Settings.';
+        var left = titles.filter(function (t) { return t.State !== 'Analysed'; }).length;
+        return !left ? 'Every title has been analysed. New ones are picked up by the next run.'
+          : left + (left === 1 ? ' title is' : ' titles are') + ' left for the next run.';
+      }
+
+      function runText() {
+        var step = run.Stage === 'Previewing' ? 'Step 1 of 2, rough results from the preview images Jellyfin already has'
+          : run.Stage === 'RecognisingFaces' ? 'Step 2 of 2, recognising faces in the video' : '';
+        return step && run.Total && step + ': ' + (run.Finished + run.Skipped + run.Failed) + ' of ' + run.Total + ' titles done.';
+      }
+
+      function showOverview() {
+        var idle = task.State === 'Idle';
+        var now = idle ? [idleText(), '', null] : describe();
+        find('XRayNow').textContent = task.State === 'Cancelling' ? 'Stopping' : now[0];
+        find('XRayDetail').textContent = idle ? waitingText() : now[1];
+        find('XRayRun').textContent = idle ? '' : runText() || '';
+        var bar = find('XRayBar');
+        bar.hidden = idle;
+        if (now[2] === null) bar.removeAttribute('value'); else bar.value = now[2];
+
+        button.querySelector('span').textContent = idle ? 'Analyse now' : 'Stop';
+        button.disabled = task.State === 'Cancelling';
+
+        find('XRayNextSection').hidden = !run.Next.length;
+        find('XRayNext').replaceChildren.apply(find('XRayNext'), run.Next.map(function (title) {
+          var item = document.createElement('li');
+          item.textContent = title;
+          return item;
+        }));
+      }
+
+      function showTiles(rows) {
+        var tiles = find('XRayTiles');
+        tiles.replaceChildren();
+        filters.slice(1).forEach(function (f) {
+          var count = rows.filter(function (row) { return row.state === f[0]; }).length;
+          if (f[0] === 'Problem' && !count) return;
+          var tile = add(tiles, 'div', '', 'xray-tile');
+          add(tile, 'b', String(count));
+          add(tile, 'span', f[1], 'xray-dot ' + f[0]);
+        });
+      }
+
+      // Titles
+
+      // What is saved, so it is the same after a restart. Only problems come from the current run.
+      function describeTitles() {
+        var problem = {};
+        run.Results.forEach(function (result) { if (problems[result.Outcome]) problem[result.Id] = problems[result.Outcome]; });
+        return titles.map(function (t) {
+          var now = t.Id === run.TitleId && run.Title;
+          return {
+            id: t.Id,
+            title: t.Title,
+            made: t.AnalysedUtc,
+            state: problem[t.Id] ? 'Problem' : t.State,
+            now: now,
+            text: now ? 'Being analysed now'
+              : problem[t.Id] || (t.State === 'Analysed' ? 'Analysed'
+                : (t.State === 'Preview' ? 'Rough, full one to come' : 'Waiting') + (t.Started ? '. Partly done, will carry on' : ''))
+          };
+        }).sort(function (a, b) { return Date.parse(b.made || 0) - Date.parse(a.made || 0); });
+      }
+
+      function showTitle(title) {
+        var row = document.createElement('div');
+        row.className = 'xray-row';
+        var poster = document.createElement('img');
+        poster.className = 'xray-poster';
+        poster.alt = '';
+        poster.loading = 'lazy';
+        poster.addEventListener('error', function () { poster.removeAttribute('src'); });
+        poster.src = ApiClient.getUrl('Items/' + title.id + '/Images/Primary', { fillWidth: 80, fillHeight: 114, quality: 90 });
+        row.append(poster);
+        addTitleLink(add(row, 'div', '', 'xray-text'), title.id, title.title);
+        add(row, 'div', title.text, 'xray-state xray-dot ' + (title.now ? 'Now' : title.state));
+        var date = add(row, 'div', title.made ? new Date(title.made).toLocaleDateString() : '', 'xray-date xray-quiet');
+        if (title.made) date.title = new Date(title.made).toLocaleString();
+        return row;
+      }
+
+      function showTitles() {
+        if (!titles || !run) return;
+        var rows = describeTitles();
+        var search = find('XRaySearch').value.trim().toLowerCase();
+        var key = JSON.stringify([rows, filter, search, shown]);
+        if (key === rowsKey) return; // Redrawing would lose the keyboard's place.
+        rowsKey = key;
+        showTiles(rows);
+        var matching = rows.filter(function (row) {
+          return (!filter || row.state === filter) && row.title.toLowerCase().includes(search);
+        });
+        find('XRayResults').replaceChildren.apply(find('XRayResults'), matching.slice(0, shown).map(showTitle));
+        find('XRayMore').hidden = matching.length <= shown;
+        find('XRayNoResults').hidden = matching.length > 0;
+        find('XRayNoResults').textContent = rows.length ? 'No titles match.' : 'No titles yet. Choose libraries under Settings.';
+      }
+
+      filters.forEach(function (f) {
+        var choice = add(find('XRayFilters'), 'button', f[1]);
+        choice.type = 'button';
+        choice.setAttribute('aria-pressed', f[0] === filter);
+        choice.addEventListener('click', function () {
+          filter = f[0];
+          shown = pageSize;
+          find('XRayFilters').querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', b === choice); });
+          showTitles();
+        });
+      });
+      find('XRaySearch').addEventListener('input', function () { shown = pageSize; showTitles(); });
+      find('XRayMore').addEventListener('click', function () { shown += pageSize; showTitles(); });
+
+      // Name fixes
+
+      function addPortrait(parent, person) {
+        if (!person || !person.Id) return;
+        add(parent, 'div').style.backgroundImage =
+          'url("' + ApiClient.getUrl('Items/' + person.Id + '/Images/Primary', { fillWidth: 136, fillHeight: 168, quality: 90 }) + '")';
+      }
+
+      // Needs the sign-in header, so it cannot simply be the address of a picture.
+      function loadPicture(target, fix, index) {
+        ApiClient.ajax({
+          type: 'GET',
+          url: ApiClient.getUrl('XRay/Items/' + fix.ItemId + '/Faces/' + fix.FaceId + '/Pictures/' + index, { version: fix.Version })
+        }).then(function (response) { return response.blob(); }).then(function (picture) {
+          var reader = new FileReader();
+          reader.onload = function () { target.style.backgroundImage = 'url("' + reader.result + '")'; };
+          reader.readAsDataURL(picture);
+        }).catch(function () { /* The grey placeholder stays. */ });
+      }
+
+      function addDecision(buttons, label, className, type, path) {
+        addButton(buttons, label, className, function () {
+          buttons.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+          ApiClient.ajax({ type: type, url: ApiClient.getUrl(path) }).catch(function () {
+            Dashboard.alert('That did not work. The title may have been analysed again since, or somebody else has already decided.');
+          }).then(function () { fixesKey = ''; return loadFixes(); }).catch(function () { /* Shown again next time. */ });
+        });
+      }
+
+      function nameOf(person) { return person ? person.Name : 'Nobody in the cast (hide the name)'; }
+
+      function showSuggestion(fix) {
+        var row = document.createElement('div');
+        row.className = 'xray-row';
+        var pictures = add(row, 'div', '', 'xray-pictures');
+        for (var i = 0; i < Math.min(fix.Pictures, 3); i++) loadPicture(add(pictures, 'div'), fix, i);
+        if (fix.Suggested && fix.Suggested.Id) add(pictures, 'span', '\u2192');
+        addPortrait(pictures, fix.Suggested);
+        var text = add(row, 'div', '', 'xray-text');
+        add(text, 'p', (fix.Current ? fix.Current.Name : 'No name') + ' \u2192 ' + nameOf(fix.Suggested));
+        add(text, 'p', fix.Title + (fix.User ? ', suggested by ' + fix.User : ''), 'xray-quiet');
+        var buttons = add(row, 'div', '', 'xray-actions');
+        addDecision(buttons, 'Approve', 'button-submit', 'POST', 'XRay/Suggestions/' + fix.Id + '/Approve');
+        addDecision(buttons, 'Reject', '', 'DELETE', 'XRay/Suggestions/' + fix.Id);
+        return row;
+      }
+
+      function showLost(fix) {
+        var row = document.createElement('div');
+        row.className = 'xray-row';
+        addPortrait(add(row, 'div', '', 'xray-pictures'), fix.Person);
+        var text = add(row, 'div', '', 'xray-text');
+        addTitleLink(text, fix.ItemId, fix.Title);
+        add(text, 'p', 'Was fixed to: ' + nameOf(fix.Person), 'xray-quiet');
+        addDecision(add(row, 'div', '', 'xray-actions'), 'Dismiss', '', 'DELETE', 'XRay/LostFixes/' + fix.Id);
+        return row;
+      }
+
+      function loadFixes() {
+        return Promise.all([ApiClient.getJSON(ApiClient.getUrl('XRay/Suggestions')), ApiClient.getJSON(ApiClient.getUrl('XRay/LostFixes'))]).then(function (found) {
+          var key = JSON.stringify(found);
+          if (key === fixesKey) return;
+          fixesKey = key;
+          var count = found[0].length + found[1].length;
+          find('XRayFixCount').textContent = count;
+          find('XRayFixCount').hidden = !count;
+          find('XRayNoFixes').hidden = count > 0;
+          find('XRaySuggestedSection').hidden = !found[0].length;
+          find('XRaySuggested').replaceChildren.apply(find('XRaySuggested'), found[0].map(showSuggestion));
+          find('XRayLostSection').hidden = !found[1].length;
+          find('XRayLost').replaceChildren.apply(find('XRayLost'), found[1].map(showLost));
+        });
+      }
+
+      // Settings
+
+      function loadSettings() {
+        return Promise.all([ApiClient.getPluginConfiguration(pluginId), ApiClient.getVirtualFolders()]).then(function (results) {
+          var config = results[0];
+          var chosen = config.LibraryIds.map(function (id) { return id.replace(/-/g, ''); });
+          var list = find('XRayLibraries');
+          list.replaceChildren();
+          results[1].filter(function (f) { return !f.CollectionType || f.CollectionType === 'movies' || f.CollectionType === 'tvshows'; }).forEach(function (folder) {
+            var label = document.createElement('label');
+            var box = document.createElement('input');
+            box.type = 'checkbox';
+            box.setAttribute('is', 'emby-checkbox');
+            box.value = folder.ItemId;
+            box.checked = chosen.includes(folder.ItemId.replace(/-/g, ''));
+            label.className = 'emby-checkbox-label';
+            label.append(box);
+            add(label, 'span', folder.Name);
+            add(list, 'div', '', 'checkboxContainer').append(label);
+          });
+          find('XRayUseGpu').checked = config.UseGpu;
+          return chosen.length > 0;
+        });
+      }
+
+      find('XRayForm').addEventListener('submit', function (event) {
+        event.preventDefault();
+        Dashboard.showLoadingMsg();
+        ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+          config.LibraryIds = Array.from(page.querySelectorAll('#XRayLibraries input:checked'), function (box) { return box.value; });
+          config.UseGpu = find('XRayUseGpu').checked;
+          return ApiClient.updatePluginConfiguration(pluginId, config);
+        }).then(function (result) {
+          titlesKey = '';
+          Dashboard.processPluginConfigurationUpdateResult(result);
+        }, function () {
+          Dashboard.hideLoadingMsg();
+          Dashboard.alert('The settings could not be saved.');
+        });
+      });
+
+      // Keeping up to date
+
+      // Reads the whole library, so only when something has changed.
+      function loadTitles() {
+        var key = [task.State, run.Stage, run.Finished, run.Skipped, run.Failed].join();
+        if (titles && key === titlesKey) return null;
+        return ApiClient.getJSON(ApiClient.getUrl('XRay/Titles')).then(function (found) {
+          titles = found;
+          titlesKey = key;
+          // A finished title may have left fixes behind.
+          return loadFixes();
+        });
+      }
+
+      function refresh() {
+        clearTimeout(timer);
+        return Promise.all([ApiClient.getScheduledTasks(), ApiClient.getJSON(ApiClient.getUrl('XRay/Status'))]).then(function (results) {
+          task = results[0].find(function (t) { return t.Key === 'XRayAnalysis'; });
+          run = results[1];
+          showOverview();
+          return Promise.resolve(loadTitles()).then(function () { showOverview(); showTitles(); });
+        }).catch(function () {
+          find('XRayNow').textContent = 'Could not read the progress. Trying again';
+        }).then(function () {
+          clearTimeout(timer);
+          if (page.isConnected && !page.classList.contains('hide')) timer = setTimeout(refresh, 1500);
+        });
+      }
+
+      button.addEventListener('click', function () {
+        if (!task) return;
+        var starting = task.State === 'Idle';
+        if (starting && titles && !titles.length) {
+          openTab(find('XRayTabSettings'));
+          Dashboard.alert('Choose at least one library and save first.');
+          return;
+        }
+        button.disabled = true;
+        (starting ? ApiClient.startScheduledTask(task.Id) : ApiClient.stopScheduledTask(task.Id))
+          .catch(function () { Dashboard.alert(starting ? 'The analysis could not be started.' : 'The analysis could not be stopped.'); })
+          .then(refresh);
+      });
+      page.addEventListener('pagehide', function () { clearTimeout(timer); });
+      page.addEventListener('pageshow', function () {
+        titlesKey = '';
+        refresh();
+        loadSettings().then(function (ready) {
+          // Nothing happens until a library is chosen, so start a new admin there.
+          if (!ready) openTab(find('XRayTabSettings'));
+        }).catch(function () { Dashboard.alert('The settings could not be read.'); });
+      });
+      openTab(tabs[0]);
+    })();
+  </script>
+</div>
+</body>
+</html>

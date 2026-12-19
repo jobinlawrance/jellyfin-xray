@@ -15,18 +15,24 @@ Needs Jellyfin 12.4 or 10.11.11 on 64-bit Intel/AMD Linux.
    **File Transformation**. X-Ray uses it to add its panel to the web player.
 2. Add the repository `https://github.com/jobinlawrance/jellyfin-xray/releases/latest/download/manifest.json` and
    install **X-Ray**. Jellyfin 12 lists plugins you have not installed under **Available**.
-3. Restart Jellyfin, open **Dashboard > Plugins > X-Ray** and choose the libraries to analyse.
-4. Click **Save and analyse now**, or wait: analysis also runs at 2:00 every night.
-   The **X-Ray** entry in the dashboard's side menu shows what it is doing and which titles are done.
+3. Restart Jellyfin, open **X-Ray** in the dashboard's side menu, choose the libraries to analyse under **Settings** and
+   save.
+4. Click **Analyse now**, or wait: analysis also runs at 2:00 every night. The same page shows what it is doing and
+   which titles are done.
 
 Turning on **trickplay** for a library in Jellyfin gives its titles a rough X-Ray much sooner.
 
 ## Fix a wrong name
 
 Pause the video and click **Fix names** under the list of people. Each row shows one person found in the title; pick who
-it really is. An admin's change applies at once. Anyone else's waits under **Suggested fixes** on the dashboard's
+it really is. An admin's change applies at once. Anyone else's waits under **Name fixes** on the dashboard's
 **X-Ray** page. Fixing one row changes that person's name everywhere in the title, but not in other episodes. Names can
-only be fixed once the full analysis is done, and replacing the video file starts again without the fixes.
+only be fixed once the full analysis is done.
+
+When a video file is replaced, the title is analysed again and the fixes are repeated by recognising the same faces, so a
+different cut or audio language does not matter. Fixes that match nobody clearly are listed under **Name fixes**. Titles
+analysed by version 0.1.7 or older have to be analysed again before their fixes can be kept: delete the title's
+`.xray.json` file and run the analysis.
 
 ## Build it yourself
 

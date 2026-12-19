@@ -26,12 +26,11 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     public IEnumerable<PluginPageInfo> GetPages() =>
     [
-        new PluginPageInfo { Name = Name, EmbeddedResourcePath = $"{typeof(Plugin).Namespace}.Configuration.config.html" },
         new PluginPageInfo
         {
-            Name = "XRayProgress",
+            Name = Name,
             DisplayName = Name,
-            EmbeddedResourcePath = $"{typeof(Plugin).Namespace}.Configuration.progress.html",
+            EmbeddedResourcePath = $"{typeof(Plugin).Namespace}.Configuration.dashboard.html",
             EnableInMainMenu = true,
             MenuIcon = "face"
         }
