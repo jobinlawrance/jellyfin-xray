@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using SkiaSharp;
 using XRay.Core.Faces;
@@ -208,6 +209,46 @@ public class MediaTests
 
         // Away for 40 s, then for 60 s, then for 50 s; the last hold stops where the scene does.
         Assert.Equal([(10, 85), (130, 155), (190, 200)], segments.Select(s => (s.Start, s.End)));
+    }
+
+    [Fact]
+    public void Correction_RenamesOrHidesOneClusterAndSurvivesSaving()
+    {
+        var document = new XRayDocument
+        {
+            GeneratedAt = default,
+            Duration = 100,
+            Media = new MediaFingerprint(1, default),
+            People = [],
+            Scenes = [new(0, 100)],
+            Clusters =
+            [
+                new(0, 7, 0.9, 0.6, [], [new(0, 100)]),
+                new(1, 8, 0.9, 0.6, [], [new(0, 100)]),
+                new(2, null, 0, 0, [], [new(0, 100)])
+            ]
+        };
+
+        var json = JsonSerializer.Serialize(document.WithCorrection(1, null).WithCorrection(2, 9), XRayDocument.JsonOptions);
+        var corrected = JsonSerializer.Deserialize<XRayDocument>(json, XRayDocument.JsonOptions)!;
+
+        Assert.Equal([7, 9], Assert.Single(Timeline.Build(corrected, 0.4)).People);
+        Assert.Equal([false, true, true], corrected.Clusters.Select(c => c.Corrected));
+    }
+
+    [Fact]
+    public async Task Pictures_ShowTheFaceWithAMarginAndFailPastTheEnd()
+    {
+        using var video = await TestVideo.CreateAsync(2, 24);
+        var pictures = new FramePictures(new FfmpegOptions());
+
+        using var face = SKBitmap.Decode(await pictures.FaceAsync(video.Path, new XRayThumbnail(1, 0.25, 0.25, 0.25, 0.25), default));
+        using var corner = SKBitmap.Decode(await pictures.FaceAsync(video.Path, new XRayThumbnail(1, 0.9, 0.9, 0.1, 0.1), default));
+
+        // 128 x 72 of the 320 x 180 frame, scaled up.
+        Assert.Equal((284, 160), (face.Width, face.Height));
+        Assert.Equal(160, corner.Height);
+        await Assert.ThrowsAsync<InvalidDataException>(() => pictures.FaceAsync(video.Path, new XRayThumbnail(50, 0, 0, 1, 1), default));
     }
 
     private static async Task<List<double>> TimesAsync(FrameReader reader, string path, FrameChoice choice, double start)

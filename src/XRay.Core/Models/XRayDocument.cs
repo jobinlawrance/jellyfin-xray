@@ -36,6 +36,16 @@ public sealed record XRayDocument
 
     /// <summary>Everyone found, named or not. Corrections work on these.</summary>
     public required IReadOnlyList<XRayCluster> Clusters { get; init; }
+
+    /// <summary>Returns a copy in which someone has said who a cluster is, which settles it.</summary>
+    /// <param name="clusterId">The <see cref="XRayCluster.Id"/>.</param>
+    /// <param name="personId">The <see cref="XRayPerson.Id"/>, or null for somebody not in the cast.</param>
+    public XRayDocument WithCorrection(int clusterId, int? personId) => this with
+    {
+        Clusters = Clusters
+            .Select(c => c.Id == clusterId ? c with { PersonId = personId, Confidence = personId is null ? 0 : 1, Corrected = true } : c)
+            .ToList()
+    };
 }
 
 /// <summary>Size and modification time of a media file.</summary>
@@ -58,13 +68,19 @@ public sealed record XRayPerson(int Id, string Name, string? Role, string? TmdbI
 /// <param name="Similarity">Cosine similarity to the best portrait, or to the named cluster it resembles.</param>
 /// <param name="Thumbnails">Where to crop pictures of this person: clearest first, each from a different moment.</param>
 /// <param name="Appearances">When they are on screen.</param>
+/// <param name="Corrected">True once a person rather than the analysis has said who this is.</param>
 public sealed record XRayCluster(
     int Id,
     int? PersonId,
     double Confidence,
     double Similarity,
     IReadOnlyList<XRayThumbnail> Thumbnails,
-    IReadOnlyList<TimeRange> Appearances);
+    IReadOnlyList<TimeRange> Appearances,
+    bool Corrected = false)
+{
+    /// <summary>Whether viewers see the name.</summary>
+    public bool IsShown(double minConfidence) => PersonId is not null && Confidence >= minConfidence;
+}
 
 /// <summary>A face position; coordinates are fractions of the frame, so they hold at any resolution.</summary>
 public sealed record XRayThumbnail(double Time, double Left, double Top, double Width, double Height);

@@ -1,7 +1,7 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Text;
+using XRay.Core.Media;
 using XRay.Core.Models;
 
 namespace XRay.Cli;
@@ -21,6 +21,8 @@ internal static class HtmlReport
         .bar i{position:absolute;height:100%;min-width:2px;background:#4da3ff} .hidden .bar i{background:#777}
         """;
 
+    private static readonly FramePictures _pictures = new(new FfmpegOptions());
+
     public static async Task<string> CreateAsync(string mediaPath, XRayDocument document, CancellationToken cancellationToken)
     {
         var html = new StringBuilder("<!doctype html><meta charset=utf-8><title>X-Ray report</title><style>")
@@ -33,7 +35,7 @@ internal static class HtmlReport
 
         foreach (var cluster in document.Clusters)
         {
-            var shown = cluster.PersonId is not null && cluster.Confidence >= ShownConfidence;
+            var shown = cluster.IsShown(ShownConfidence);
             var name = cluster.PersonId is { } id ? document.People[id].Name : "Unidentified";
             html.Append(CultureInfo.InvariantCulture, $"<section class={(shown ? "shown" : "hidden")}><h2>{WebUtility.HtmlEncode(name)} ");
             html.Append(CultureInfo.InvariantCulture, $"<small>#{cluster.Id}, on screen {cluster.Appearances.Sum(a => a.Duration):F0} s, ");
@@ -41,7 +43,7 @@ internal static class HtmlReport
 
             foreach (var crops in cluster.Thumbnails.Chunk(4))
             {
-                var images = await Task.WhenAll(crops.Select(c => CropAsync(mediaPath, c, cancellationToken)));
+                var images = await Task.WhenAll(crops.Select(c => _pictures.FaceAsync(mediaPath, c, cancellationToken)));
                 foreach (var (crop, image) in crops.Zip(images))
                 {
                     AppendFigure(html, image, crop.Time);
@@ -70,7 +72,7 @@ internal static class HtmlReport
             var names = string.Join(", ", scene.People.Select(id => document.People[id].Name));
             html.Append(CultureInfo.InvariantCulture, $"<section><h2>{WebUtility.HtmlEncode(names)} <small>{Clock(scene.Start)} to {Clock(scene.End)}</small></h2>");
             var times = Enumerable.Range(0, Pictures).Select(i => scene.Start + ((scene.End - scene.Start) * (i + 0.5) / Pictures)).ToList();
-            var images = await Task.WhenAll(times.Select(time => GrabAsync(mediaPath, time, "scale=-2:110", cancellationToken)));
+            var images = await Task.WhenAll(times.Select(time => _pictures.FrameAsync(mediaPath, time, 110, cancellationToken)));
             foreach (var (time, image) in times.Zip(images))
             {
                 AppendFigure(html, image, time);
@@ -84,37 +86,4 @@ internal static class HtmlReport
         => html.Append(CultureInfo.InvariantCulture, $"<figure><img src=\"data:image/jpeg;base64,{Convert.ToBase64String(image)}\">{Clock(time)}</figure>");
 
     private static string Clock(double seconds) => TimeSpan.FromSeconds(seconds).ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture);
-
-    private static Task<byte[]> CropAsync(string mediaPath, XRayThumbnail crop, CancellationToken cancellationToken)
-    {
-        // Widen the box by 30% on each side so hair and chin are visible.
-        var left = Math.Max(0, crop.Left - (crop.Width * 0.3));
-        var top = Math.Max(0, crop.Top - (crop.Height * 0.3));
-        var width = Math.Min(1 - left, crop.Width * 1.6);
-        var height = Math.Min(1 - top, crop.Height * 1.6);
-        var filter = string.Create(
-            CultureInfo.InvariantCulture,
-            $"crop=iw*{width:F4}:ih*{height:F4}:iw*{left:F4}:ih*{top:F4},scale=-2:160");
-        return GrabAsync(mediaPath, crop.Time, filter, cancellationToken);
-    }
-
-    private static async Task<byte[]> GrabAsync(string mediaPath, double time, string filter, CancellationToken cancellationToken)
-    {
-        var info = new ProcessStartInfo("ffmpeg") { RedirectStandardOutput = true };
-        string[] arguments =
-        [
-            "-nostdin", "-v", "error", "-ss", time.ToString(CultureInfo.InvariantCulture), "-i", "file:" + mediaPath,
-            "-map", "0:V:0", "-frames:v", "1", "-vf", filter, "-f", "mjpeg", "-"
-        ];
-        foreach (var argument in arguments)
-        {
-            info.ArgumentList.Add(argument);
-        }
-
-        using var process = Process.Start(info)!;
-        using var output = new MemoryStream();
-        await process.StandardOutput.BaseStream.CopyToAsync(output, cancellationToken);
-        await process.WaitForExitAsync(cancellationToken);
-        return output.ToArray();
-    }
 }

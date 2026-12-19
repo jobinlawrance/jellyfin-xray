@@ -27,7 +27,7 @@ public static class Timeline
     public static IReadOnlyList<XRaySegment> Build(XRayDocument document, double minConfidence)
     {
         var stays = document.Clusters
-            .Where(c => c.PersonId is not null && c.Confidence >= minConfidence)
+            .Where(c => c.IsShown(minConfidence))
             .GroupBy(c => c.PersonId!.Value, c => c.Appearances)
             .SelectMany(person => Stays(person.SelectMany(a => a), document.Scenes).Select(range => (Person: person.Key, Range: range)))
             .ToList();
