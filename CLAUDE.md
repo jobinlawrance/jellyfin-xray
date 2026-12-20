@@ -48,6 +48,7 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 - File replaced or multiple versions: **analyse again and carry fixes over by face**. Not by audio fingerprint: the new file may have another audio language or cut.
 - **Versions of one title** (`TitleVersions.cs`): each file is analysed. Only the main one is sure to have the cast and episode number, so always read those through `MainVersionOf`. The web player's page names only the title, so the overlay asks the server which file the session plays.
 - **List everyone in the current scene**, as close to Prime Video as possible, not just the faces visible at that instant: from when they appear, through short cutaways (45 s), until about 15 s after they leave. Not for the whole scene: scenes run to minutes, so names lingered long after people left.
+- **Cast only**: nothing else, such as music or trivia, in v1.
 - Unmatched / low-confidence faces are **hidden** from viewers.
 - Per-item JSON exposed via a plugin API controller. Other apps build on it, so avoid breaking it. `docs/` is the public API guide (GitHub Pages); `docs/openapi.yaml` is written by hand and must be updated with the controllers.
 - **Web overlay only.** Do not add chapters or subtitle tracks for viewers, and never touch existing chapters or subtitles. A generated subtitle track is allowed **only as a development/debug aid**.
@@ -61,7 +62,7 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 
 ## Still open
 
-- Anything beyond cast in v1 (deciding later). Overlay behaviour is decided: shown on pause and whenever the player controls are visible.
+- Overlay behaviour is decided: shown on pause and whenever the player controls are visible.
 - v2: brand name (separate from RavenCloak, hosted independently), server authentication, how the database is seeded.
 
 ## v2 notes (not now)
