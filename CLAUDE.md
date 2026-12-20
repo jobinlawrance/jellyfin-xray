@@ -69,6 +69,7 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 
 ## v2 notes (not now)
 
+- Selecting a person in the list shows more about them from TMDB, as Prime Video does. In Litefin the list can already be browsed with the remote; OK on a person does nothing yet.
 - Key on TMDB ID + duration; align timestamps with shot signatures, or Chromaprint where the audio language is the same.
 - Upload metadata only: `{tmdb_id, segment, person_id, confidence}`. Never face images or embeddings.
 - Trust via submission counts, agreement voting, admin-corrected entries weighted higher.
