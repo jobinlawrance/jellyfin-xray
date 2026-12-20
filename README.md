@@ -83,7 +83,8 @@ Needs the .NET 9 and .NET 10 SDKs and ffmpeg 7 or newer.
 To release, set `BaseVersion` in `Directory.Build.props`, commit, and push a matching tag such as `v0.1.0`. GitHub
 then builds both packages and the manifest that Jellyfin reads.
 
-`logo.png` is `logo.svg` drawn at 512 x 512, because Jellyfin needs a bitmap.
+`logo.png` is `logo.svg` drawn at 512 x 512 in the middle of a black 1024 x 576 picture, because Jellyfin needs a bitmap
+and crops it to 16:9.
 
 ## Licence
 
