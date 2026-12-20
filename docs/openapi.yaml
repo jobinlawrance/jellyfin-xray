@@ -1,0 +1,444 @@
+openapi: 3.0.3
+info:
+  title: Jellyfin X-Ray API
+  version: 0.1.9
+  license:
+    name: GPL-3.0-only
+    url: https://www.gnu.org/licenses/gpl-3.0.html
+  description: |
+    Who is on screen, and when, in films and episodes on a Jellyfin server with the
+    [X-Ray plugin](https://github.com/jobinlawrance/jellyfin-xray). Read the
+    [guide for app developers](./index.html) first: most apps need only one request.
+
+    Describes plugin version 0.1.9 on Jellyfin 10.11 and 12. The API may still change before version 1.0.
+
+    - **Addresses** are relative to the Jellyfin server, including its base URL if it has one.
+    - **Empty fields are left out.** A field described as optional is missing rather than `null`.
+    - **Ignore fields you do not know**, as more may be added.
+    - **IDs** are 32 hexadecimal digits without dashes. Requests may use dashes.
+    - **Field names** are in PascalCase. Send `Accept: application/json; profile="CamelCase"` for camelCase.
+servers:
+  - url: "{server}"
+    variables:
+      server:
+        default: http://localhost:8096
+        description: Address of the Jellyfin server
+security:
+  - token: []
+tags:
+  - name: Playback
+    description: What an app needs to show who is on screen.
+  - name: Fixing names
+    description: Anyone who can watch a title can say who somebody really is. Admins' fixes apply at once, others wait for an admin.
+  - name: Administration
+    description: Admins only. Other users get 403.
+paths:
+  /XRay/Items/{itemId}:
+    get:
+      tags: [Playback]
+      operationId: getXRay
+      summary: Who is on screen, and when
+      description: |
+        The whole timeline of one file, so it needs to be fetched only once per playback.
+
+        Show `People` of the scene where `Start <= position < End`. Between scenes nobody is listed.
+      parameters:
+        - $ref: "#/components/parameters/itemId"
+      responses:
+        "200":
+          description: The timeline.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/XRay" }
+              example:
+                Preview: false
+                People:
+                  - { Id: 61b0d738788a93e5906342b0022382d9, Name: Cary Grant, Role: Peter Joshua }
+                  - { Id: 6bd6346cf19e79aa2bcb96f33f637860, Name: Audrey Hepburn, Role: Regina Lampert }
+                  - { Id: 2f7f44080aed38d1a7a3a62df4801920, Name: James Coburn, Role: Tex Panthollow }
+                Scenes:
+                  - { Start: 0, End: 29.029, People: [2] }
+                  - { Start: 29.029, End: 40.04, People: [1, 2] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: Not analysed yet, not a title this user may see, or the plugin is not installed. Show nothing.
+  /XRay/Items/{itemId}/Playing:
+    get:
+      tags: [Playback]
+      operationId: getPlayingVersion
+      summary: Which version of a title this device is playing
+      description: |
+        Only for apps that know the title being played but not which of its files. If you know the media source, use its
+        ID and skip this.
+
+        It goes by what the app reported to Jellyfin's `/Sessions/Playing`, for the user and device signed in. Ask again
+        after a second while `Known` is false.
+      parameters:
+        - $ref: "#/components/parameters/itemId"
+      responses:
+        "200":
+          description: The version being played.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlayingVersion" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /XRay/Items/{itemId}/Faces:
+    get:
+      tags: [Fixing names]
+      operationId: getFaces
+      summary: Everyone found in a title, named or not
+      parameters:
+        - $ref: "#/components/parameters/itemId"
+      responses:
+        "200":
+          description: Groups of faces, each taken to be one person. The same person may have several groups.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Faces" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: As for the timeline. Also when there is only a rough result, whose names cannot be fixed yet.
+  /XRay/Items/{itemId}/Faces/{faceId}/Pictures/{index}:
+    get:
+      tags: [Fixing names]
+      operationId: getFacePicture
+      summary: A picture of someone found in a title
+      description: |
+        Cut out of the video when asked for, two at a time, so load pictures only as they scroll into view. They never
+        change and may be cached.
+      parameters:
+        - $ref: "#/components/parameters/itemId"
+        - $ref: "#/components/parameters/faceId"
+        - name: index
+          in: path
+          required: true
+          description: From 0 up to, but not including, the group's `Pictures`. The first is the clearest.
+          schema: { type: integer, format: int32, minimum: 0 }
+        - name: version
+          in: query
+          required: true
+          description: The `Version` given with the faces.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The picture.
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: No such picture, or the title has been analysed again since.
+  /XRay/Items/{itemId}/Faces/{faceId}/Name:
+    post:
+      tags: [Fixing names]
+      operationId: setFaceName
+      summary: Say who someone is
+      description: |
+        Applies at once for admins. From anyone else it is a suggestion, which replaces their earlier one for this face.
+        Suggesting the name already shown takes the suggestion back.
+      parameters:
+        - $ref: "#/components/parameters/itemId"
+        - $ref: "#/components/parameters/faceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NameRequest" }
+      responses:
+        "204":
+          description: Accepted.
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The title has been analysed again since, or there is no such face or person. Fetch the faces again.
+  /XRay/Suggestions:
+    get:
+      tags: [Administration]
+      operationId: getSuggestions
+      summary: Fixes waiting for an admin
+      responses:
+        "200":
+          description: Suggestions, oldest first within each title.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Suggestion" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /XRay/Suggestions/{id}/Approve:
+    post:
+      tags: [Administration]
+      operationId: approveSuggestion
+      summary: Apply a suggestion
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "204": { description: "Applied." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: "No such suggestion, or the title has been analysed again since." }
+  /XRay/Suggestions/{id}:
+    delete:
+      tags: [Administration]
+      operationId: rejectSuggestion
+      summary: Turn down a suggestion
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "204": { description: "Removed." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: "No such suggestion." }
+  /XRay/LostFixes:
+    get:
+      tags: [Administration]
+      operationId: getLostFixes
+      summary: Fixes that could not be repeated
+      description: When a title is analysed again, its fixes are repeated by recognising the faces. These matched nobody clearly.
+      responses:
+        "200":
+          description: The fixes.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/LostFix" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /XRay/LostFixes/{id}:
+    delete:
+      tags: [Administration]
+      operationId: forgetLostFix
+      summary: Forget a fix that could not be repeated
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "204": { description: "Forgotten." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: "No such fix." }
+  /XRay/Titles:
+    get:
+      tags: [Administration]
+      operationId: getTitles
+      summary: Every title in the chosen libraries, and whether it is analysed
+      responses:
+        "200":
+          description: Titles in the order they are analysed. Each version of a title is listed.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Title" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /XRay/Status:
+    get:
+      tags: [Administration]
+      operationId: getStatus
+      summary: What the analysis is doing
+      responses:
+        "200":
+          description: The current run, or the last one since the server started.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+components:
+  securitySchemes:
+    token:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: |
+        The same as for the rest of Jellyfin's API: `MediaBrowser Token="<access token or API key>"`. An API key acts as
+        an admin.
+  parameters:
+    itemId:
+      name: itemId
+      in: path
+      required: true
+      description: The ID of the **media source** being played, so that each version of a title gets its own timeline. The item's own ID stands for its main version.
+      schema: { $ref: "#/components/schemas/Id" }
+    faceId:
+      name: faceId
+      in: path
+      required: true
+      description: The `Id` of a group of faces.
+      schema: { type: integer, format: int32 }
+    id:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Id" }
+  responses:
+    BadRequest: { description: "An ID is malformed or something required is missing." }
+    Unauthorized: { description: "Not signed in." }
+    Forbidden: { description: "Not an admin." }
+    NotFound: { description: "Not a title this user may see, or the plugin is not installed." }
+  schemas:
+    Id:
+      type: string
+      description: 32 hexadecimal digits. Requests may have dashes, answers do not.
+      example: a3eb27c01b3efd7685f6f2f17e20bc2c
+    Person:
+      type: object
+      required: [Name]
+      properties:
+        Id:
+          allOf: [{ $ref: "#/components/schemas/Id" }]
+          description: The person's Jellyfin item, for their portrait at `/Items/{Id}/Images/Primary`. Optional.
+        Name: { type: string, example: Cary Grant }
+        Role: { type: string, description: "The character. Optional.", example: Peter Joshua }
+    Scene:
+      type: object
+      description: A stretch during which the same people are listed.
+      required: [Start, End, People]
+      properties:
+        Start: { type: number, format: double, description: "In seconds from the start of the file." }
+        End: { type: number, format: double, description: "In seconds. Not part of the scene itself." }
+        People:
+          type: array
+          description: Indexes into the timeline's `People`, leading roles first. Never empty.
+          items: { type: integer, format: int32 }
+    XRay:
+      type: object
+      required: [Preview, People, Scenes]
+      properties:
+        Preview: { type: boolean, description: "True for a rough result that will be replaced by a better one." }
+        People:
+          type: array
+          description: The cast, leading roles first. Not everyone in it is necessarily in a scene.
+          items: { $ref: "#/components/schemas/Person" }
+        Scenes:
+          type: array
+          description: In order and never overlapping. May be empty, and may have gaps.
+          items: { $ref: "#/components/schemas/Scene" }
+    PlayingVersion:
+      type: object
+      required: [Id, Known]
+      properties:
+        Id:
+          allOf: [{ $ref: "#/components/schemas/Id" }]
+          description: The version being played, to ask the timeline for. While `Known` is false, the ID in the request.
+        Known: { type: boolean, description: "Whether the server knows which version this device is playing." }
+    FaceGroup:
+      type: object
+      required: [Id, Suggested, Pictures, Appearances]
+      properties:
+        Id: { type: integer, format: int32 }
+        Person: { type: integer, format: int32, description: "Index into `People` of the name viewers see. Missing if they see none." }
+        Suggested: { type: boolean, description: "Whether this user has a suggestion waiting for this face." }
+        SuggestedPerson: { type: integer, format: int32, description: "Who they suggested. Missing for somebody not in the cast." }
+        Pictures: { type: integer, format: int32, description: "How many pictures there are." }
+        Appearances:
+          type: array
+          description: When they are on screen, as pairs of start and end in seconds.
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items: { type: number, format: double }
+    Faces:
+      type: object
+      required: [Version, AppliesAtOnce, People, Faces]
+      properties:
+        Version: { type: string, description: "Identifies this analysis. Send it back as it is.", example: "639333549992835406" }
+        AppliesAtOnce: { type: boolean, description: "True for admins. Others' fixes wait for an admin." }
+        People:
+          type: array
+          items: { $ref: "#/components/schemas/Person" }
+        Faces:
+          type: array
+          items: { $ref: "#/components/schemas/FaceGroup" }
+    NameRequest:
+      type: object
+      required: [Version]
+      properties:
+        Version: { type: string, description: "The `Version` given with the faces." }
+        Person: { type: integer, format: int32, nullable: true, description: "Index into the `People` given with the faces. Null or missing for somebody not in the cast, whose name is then hidden." }
+    Suggestion:
+      type: object
+      required: [Id, ItemId, Title, Version, FaceId, Pictures]
+      properties:
+        Id: { $ref: "#/components/schemas/Id" }
+        ItemId: { $ref: "#/components/schemas/Id" }
+        Title: { type: string }
+        Version: { type: string, description: "For fetching the face's pictures." }
+        FaceId: { type: integer, format: int32 }
+        Pictures: { type: integer, format: int32 }
+        Current:
+          allOf: [{ $ref: "#/components/schemas/Person" }]
+          description: The name viewers see now. Missing if they see none.
+        Suggested:
+          allOf: [{ $ref: "#/components/schemas/Person" }]
+          description: The name suggested. Missing for somebody not in the cast.
+        User: { type: string, description: "Who suggested it. Missing if the user is gone." }
+    LostFix:
+      type: object
+      required: [Id, ItemId, Title]
+      properties:
+        Id: { $ref: "#/components/schemas/Id" }
+        ItemId: { $ref: "#/components/schemas/Id" }
+        Title: { type: string }
+        Person:
+          allOf: [{ $ref: "#/components/schemas/Person" }]
+          description: Who the face had been fixed to. Missing for somebody not in the cast.
+    Title:
+      type: object
+      required: [Id, Title, State, Started, ReadOnlyMedia]
+      properties:
+        Id: { $ref: "#/components/schemas/Id" }
+        Title: { type: string, example: Charade (4K) }
+        State: { type: string, enum: [Waiting, Preview, Analysed] }
+        Started: { type: boolean, description: "The full analysis has begun and will carry on where it stopped." }
+        AnalysedUtc: { type: string, format: date-time, description: "When the result was made. Missing if there is none." }
+        ReadOnlyMedia: { type: boolean, description: "The result could not be saved next to the media." }
+    Status:
+      type: object
+      required: [Stage, UsesGpu, TitleId, TitleProgress, Total, Finished, Skipped, Failed, Next, Results]
+      properties:
+        Stage: { type: string, enum: [Idle, FindingTitles, Downloading, LoadingModels, Previewing, RecognisingFaces] }
+        Download: { $ref: "#/components/schemas/Download" }
+        UsesGpu: { type: boolean }
+        TitleId: { $ref: "#/components/schemas/Id" }
+        Title: { type: string, description: "The title being analysed. Missing between titles." }
+        TitleProgress: { type: number, format: double, minimum: 0, maximum: 1 }
+        TitleStartedUtc: { type: string, format: date-time }
+        Total: { type: integer, format: int32, description: "Titles in this pass." }
+        Finished: { type: integer, format: int32 }
+        Skipped: { type: integer, format: int32 }
+        Failed: { type: integer, format: int32 }
+        Next:
+          type: array
+          description: The next few titles.
+          items: { type: string }
+        Results:
+          type: array
+          description: The latest results, newest first.
+          items: { $ref: "#/components/schemas/TitleResult" }
+    Download:
+      type: object
+      description: The face models or GPU library being downloaded. Missing otherwise.
+      required: [Name, Received]
+      properties:
+        Name: { type: string }
+        Received: { type: integer, format: int64, description: "Bytes so far." }
+        Size: { type: integer, format: int64, description: "Bytes in all, when known." }
+    TitleResult:
+      type: object
+      required: [Id, Title, Outcome, Seconds, EndedUtc]
+      properties:
+        Id: { $ref: "#/components/schemas/Id" }
+        Title: { type: string }
+        Outcome: { type: string, enum: [Finished, Skipped, Failed], description: "Skipped means its cast has no portraits to compare with." }
+        Seconds: { type: number, format: double }
+        EndedUtc: { type: string, format: date-time }

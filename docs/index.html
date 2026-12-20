@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Jellyfin X-Ray API</title>
+<meta name="description" content="How to show who is on screen in your Jellyfin app, using the X-Ray plugin's API.">
+<link rel="icon" href="logo.svg">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#14181f);--ink:light-dark(#14181f,#f3f5f7);--soft:light-dark(#555d69,#a9b2bf);--line:light-dark(#d9dde2,#343c48);--code:light-dark(#f4f5f7,#1e242e);--link:light-dark(#0b57a4,#8cc4ff)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,sans-serif}
+header{background:#ffd21f;color:#14181f}
+header>div,main{max-width:60rem;margin:auto;padding:0 1.25rem}
+header>div{padding-block:2rem 2.5rem}
+.brand{display:flex;align-items:center;gap:.75rem;font-weight:600}
+.brand img{width:2.75rem}
+h1{font-size:clamp(2rem,6vw,3.1rem);line-height:1.08;margin:1.5rem 0 .75rem;max-width:18ch}
+header p{max-width:38rem;margin:0 0 1.5rem}
+nav{display:flex;flex-wrap:wrap;gap:.75rem}
+nav a{display:inline-block;padding:.65rem 1.1rem;border-radius:.5rem;border:2px solid #14181f;color:#14181f;text-decoration:none;font-weight:600}
+nav a:first-child{background:#14181f;color:#fff}
+a{color:var(--link)}
+:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+h2{font-size:1.6rem;line-height:1.2;margin:3.25rem 0 .75rem}
+h3{font-size:1.15rem;margin:2rem 0 .5rem}
+p,ul,ol{max-width:44rem}
+li{margin-block:.35rem}
+code{font:.9em ui-monospace,Menlo,Consolas,monospace;background:var(--code);padding:.1em .35em;border-radius:.3em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--line);border-radius:.6rem;padding:1rem;overflow-x:auto;line-height:1.5}
+pre code{padding:0;background:none;overflow-wrap:normal}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.95rem}
+th,td{text-align:start;vertical-align:top;padding:.6rem .8rem .6rem 0;border-bottom:1px solid var(--line)}
+.demo{border:1px solid var(--line);border-radius:.8rem;padding:1.25rem;margin-block:1.5rem}
+.row{display:grid;grid-template-columns:8.5rem 1fr;align-items:center;gap:.75rem;margin-block:.5rem;font-size:.95rem}
+.track{position:relative;height:1.5rem;background:var(--code);border-radius:.3rem}
+.track i{position:absolute;inset-block:0;background:#ffd21f;border-radius:.3rem}
+.track b{position:absolute;inset-block:-.25rem;width:2px;background:var(--ink)}
+.demo input{width:100%;margin:0;height:2.75rem;accent-color:var(--ink)}
+.demo output{display:block;margin-top:.75rem;min-height:3.4em}
+footer{border-top:1px solid var(--line);margin-top:4rem;padding-block:1.5rem 3rem;color:var(--soft);font-size:.95rem}
+@media(max-width:34rem){.row{grid-template-columns:6.5rem 1fr}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header><div>
+  <div class="brand"><img src="logo.svg" alt="">Jellyfin X-Ray API</div>
+  <h1>Show who is on screen in your Jellyfin app</h1>
+  <p>The X-Ray plugin works out which actors are on screen, and when. Your app gets the whole timeline of a film or episode with one request.</p>
+  <nav><a href="#start">Get started</a><a href="reference.html">API reference</a><a href="openapi.yaml">OpenAPI file</a></nav>
+</div></header>
+<main>
+
+<h2 id="how">How it works</h2>
+<p>A timeline is a list of people and a list of scenes. Each scene says from when to when its people are listed. Find the scene at the current position and show its people. Move the slider to try it:</p>
+<div class="demo">
+  <div id="rows"></div>
+  <div class="row"><label for="position">Position</label><input id="position" type="range" min="0" max="120" value="50"></div>
+  <output id="now" for="position"></output>
+</div>
+<p>Made-up times for <em>Charade</em> (1963). People stay listed through short cutaways and for about 15 seconds after they leave, so you can show the list as it is, without smoothing it.</p>
+
+<h2 id="start">Get started</h2>
+<p>You need a Jellyfin server (10.11 or 12) with the <a href="https://github.com/jobinlawrance/jellyfin-xray#install-the-plugin">X-Ray plugin</a> 0.1.9 or newer, and a title it has analysed.</p>
+<h3>1. Fetch the timeline when playback starts</h3>
+<pre><code>curl -H 'Authorization: MediaBrowser Token="YOUR_TOKEN"' \
+  http://your-server:8096/XRay/Items/MEDIA_SOURCE_ID</code></pre>
+<ul>
+  <li><strong>Token:</strong> the access token your app already has from signing in to Jellyfin. Any user will do.</li>
+  <li><strong>ID:</strong> the <code>Id</code> of the <em>media source</em> being played, from Jellyfin's <code>PlaybackInfo</code>. A title can have several, such as a 4K copy or another cut, and their times can differ. With only one, it is the same as the item's ID.</li>
+</ul>
+<pre><code>{
+  "Preview": false,
+  "People": [
+    { "Id": "61b0d738788a93e5906342b0022382d9", "Name": "Cary Grant", "Role": "Peter Joshua" },
+    { "Id": "6bd6346cf19e79aa2bcb96f33f637860", "Name": "Audrey Hepburn", "Role": "Regina Lampert" },
+    { "Id": "2f7f44080aed38d1a7a3a62df4801920", "Name": "James Coburn", "Role": "Tex Panthollow" }
+  ],
+  "Scenes": [
+    { "Start": 0, "End": 29.029, "People": [2] },
+    { "Start": 29.029, "End": 40.04, "People": [1, 2] }
+  ]
+}</code></pre>
+<p>The numbers in a scene's <code>People</code> are positions in the first list, counted from 0, so the second scene has Audrey Hepburn and James Coburn. Times are in seconds. Jellyfin's ticks are 10,000,000 to the second.</p>
+
+<h3>2. Show the people in the current scene</h3>
+<pre><code id="sample">function peopleAt(xray, seconds) {
+  const scene = xray.Scenes.find(s =&gt; seconds &gt;= s.Start &amp;&amp; seconds &lt; s.End);
+  return scene ? scene.People.map(i =&gt; xray.People[i]) : [];
+}</code></pre>
+<p>The web player checks four times a second and shows the list while the video is paused or the controls are visible. People come in billing order, leading roles first.</p>
+
+<h3>3. Add their pictures</h3>
+<p>A person's <code>Id</code> is their item in Jellyfin, so their portrait is at:</p>
+<pre><code>/Items/{Id}/Images/Primary?fillHeight=168&amp;quality=90</code></pre>
+<p>You can also open their page in your app with it.</p>
+
+<h2 id="cases">Cases to handle</h2>
+<div class="wrap"><table>
+<thead><tr><th>What happens</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td><code>404</code></td><td>Show nothing. The title is not analysed yet, the user may not see it, or the server does not have the plugin.</td></tr>
+<tr><td>No scene at this position</td><td>Hide the list. This is normal during intros, landscapes and credits.</td></tr>
+<tr><td><code>Preview</code> is true</td><td>Use it. It is a rough first result, so fetch again the next time the title is played. Its names cannot be fixed yet.</td></tr>
+<tr><td><code>Role</code> or <code>Id</code> is missing</td><td>Jellyfin does not know it. Empty fields are left out, not sent as <code>null</code>.</td></tr>
+<tr><td>Another title or version starts</td><td>Drop the old timeline and fetch the new one.</td></tr>
+</tbody></table></div>
+<p>Transcoding does not change the times, but a stream that starts part-way may count from zero. Use the position in the title, as you report it to Jellyfin.</p>
+<p>If your app cannot tell which media source is playing, ask <a href="reference.html#operation/getPlayingVersion"><code>/XRay/Items/{itemId}/Playing</code></a>. X-Ray's own web overlay does this.</p>
+
+<h2 id="fix">Let people fix wrong names</h2>
+<p>This is optional. Everyone who can watch a title can fix its names. An admin's fix applies at once, and anyone else's waits for an admin.</p>
+<ol>
+  <li>Get everyone found with <code>GET /XRay/Items/{itemId}/Faces</code>. To list only those on screen, compare <code>Appearances</code> with the position.</li>
+  <li>Show a few pictures of each from <code>GET /XRay/Items/{itemId}/Faces/{faceId}/Pictures/{index}?version={Version}</code>. They need the <code>Authorization</code> header, and the server cuts them out of the video on request, so load them as they are needed.</li>
+  <li>Send the choice:</li>
+</ol>
+<pre><code>POST /XRay/Items/{itemId}/Faces/{faceId}/Name
+Content-Type: application/json
+
+{ "Version": "639333549992835406", "Person": 0 }</code></pre>
+<ul>
+  <li><code>Person</code> is a position in <code>People</code>, or <code>null</code> for somebody not in the cast.</li>
+  <li><code>204</code> means it was accepted. <code>AppliesAtOnce</code> in the first answer says whether it already applies, so you can tell the user. If it does, fetch the timeline again.</li>
+  <li><code>409</code> means the title has been analysed again in the meantime. Start over from the first step.</li>
+</ul>
+
+<h2 id="reference">Everything else</h2>
+<p>The <a href="reference.html">API reference</a> lists every address, field and error, including those for admins. To generate a client for your language, give <a href="openapi.yaml">openapi.yaml</a> to a tool such as <a href="https://openapi-generator.tech">OpenAPI Generator</a>.</p>
+<p>The API may still change before version 1.0, so ignore fields you do not know. If you add X-Ray to an app or something is missing, <a href="https://github.com/jobinlawrance/jellyfin-xray/issues">tell us on GitHub</a>.</p>
+
+<footer>Jellyfin X-Ray is free software under <a href="https://github.com/jobinlawrance/jellyfin-xray">GPL-3.0</a>. It is not part of the Jellyfin project.</footer>
+</main>
+<script>
+{
+  const xray = {
+    People: [
+      { Name: 'Cary Grant', Role: 'Peter Joshua' }, { Name: 'Audrey Hepburn', Role: 'Regina Lampert' },
+      { Name: 'Walter Matthau', Role: 'Hamilton Bartholomew' }, { Name: 'James Coburn', Role: 'Tex Panthollow' }
+    ],
+    Scenes: [
+      { Start: 5, End: 20, People: [1] }, { Start: 20, End: 42, People: [0, 1] }, { Start: 42, End: 60, People: [0, 1, 3] },
+      { Start: 60, End: 72, People: [3] }, { Start: 82, End: 118, People: [1, 2] }
+    ]
+  };
+  // The very code shown above.
+  const peopleAt = new Function(document.getElementById('sample').textContent + ';return peopleAt')();
+  const slider = document.getElementById('position'), end = Number(slider.max), rows = document.getElementById('rows');
+  rows.innerHTML = xray.People.map((p, i) => `<div class="row"><span>${p.Name}</span><div class="track">${
+    xray.Scenes.filter(s => s.People.includes(i)).map(s => `<i style="left:${s.Start / end * 100}%;width:${(s.End - s.Start) / end * 100}%"></i>`).join('')}<b></b></div></div>`).join('');
+  const show = () => {
+    const now = peopleAt(xray, slider.valueAsNumber);
+    for (const mark of rows.querySelectorAll('b')) mark.style.left = `calc(${slider.value / end * 100}% - 1px)`;
+    document.getElementById('now').textContent = `At ${slider.value} seconds: ` + (now.map(p => `${p.Name} (${p.Role})`).join(', ') || 'nobody, so hide the list');
+  };
+  slider.addEventListener('input', show);
+  show();
+}
+</script>
+</body>
+</html>

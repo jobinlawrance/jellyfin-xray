@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Jellyfin X-Ray</title>
+  <rect width="512" height="512" rx="112" fill="#14181f"/>
+  <path d="M56 152V116a60 60 0 0 1 60-60h36M360 56h36a60 60 0 0 1 60 60v36M456 360v36a60 60 0 0 1-60 60h-36M152 456h-36a60 60 0 0 1-60-60v-36" fill="none" stroke="#f3f5f7" stroke-width="20" stroke-linecap="round"/>
+  <path d="M164.0 256.0L88.0 256.0A168 168 0 0 1 172.0 110.5L210.0 176.3A92 92 0 0 0 164.0 256.0ZM302.0 176.3L340.0 110.5A168 168 0 0 1 424.0 256.0L348.0 256.0A92 92 0 0 0 302.0 176.3ZM302.0 335.7L340.0 401.5A168 168 0 0 1 172.0 401.5L210.0 335.7A92 92 0 0 0 302.0 335.7Z" fill="#ffd21f" stroke="#ffd21f" stroke-width="16" stroke-linejoin="round"/>
+  <circle cx="256" cy="256" r="62" fill="#ffd21f"/>
+  <g fill="none" stroke="#14181f" stroke-width="12" stroke-linecap="round">
+    <path d="M234 240v8M278 240v8M228 274a34 34 0 0 0 56 0"/>
+  </g>
+</svg>

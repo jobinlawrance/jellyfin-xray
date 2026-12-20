@@ -61,6 +61,12 @@ different cut or audio language does not matter. Fixes that match nobody clearly
 analysed by version 0.1.7 or older have to be analysed again before their fixes can be kept: delete the title's
 `.xray.json` file and run the analysis.
 
+## Use it in your own app
+
+Other Jellyfin apps can show X-Ray too, usually with a single request. See the
+[API guide](https://jobinlawrance.github.io/jellyfin-xray/) and its
+[reference](https://jobinlawrance.github.io/jellyfin-xray/reference.html).
+
 ## Several versions of a title
 
 If Jellyfin groups several files under one title, such as a 4K copy or another cut, each is analysed by itself and the
@@ -111,6 +117,8 @@ Needs the .NET 9 and .NET 10 SDKs and ffmpeg 7 or newer.
 ## Development
 
 `dotnet test` runs the tests; they need ffmpeg on the path.
+
+The API guide is in `docs/`, which GitHub Pages serves from `main`. When the API changes, update `docs/openapi.yaml` too.
 
 To release, set `BaseVersion` in `Directory.Build.props`, commit, and push a matching tag such as `v0.1.0`. GitHub
 then builds both packages and the manifest that Jellyfin reads.
