@@ -22,6 +22,22 @@ Needs Jellyfin 12.4 or 10.11.11 on 64-bit Intel/AMD Linux.
 
 Turning on **trickplay** for a library in Jellyfin gives its titles a rough X-Ray much sooner.
 
+## Graphics cards
+
+| GPU | Reading the video | Recognising faces |
+|---|---|---|
+| Intel | GPU | GPU |
+| AMD | GPU, untested | CPU |
+| NVIDIA | CPU, untested | CPU |
+
+X-Ray works without a GPU, only slower. Whatever the GPU can't do runs on the CPU.
+
+**Help wanted:** we have no NVIDIA or AMD card, so X-Ray has never run on a real one. If you have one, please
+[open an issue](https://github.com/jobinlawrance/jellyfin-xray/issues) to say whether it works, with your card's model and
+the lines from Jellyfin's log that mention `XRay`. Pull requests that add face recognition on these cards (for example with
+CUDA or MIGraphX) or NVIDIA video decoding (NVDEC) are very welcome. Start with `GpuFaceAnalyzer.cs`, `GpuProvider.cs` and
+`FfmpegOptions.cs` in `src/XRay.Core`.
+
 ## Fix a wrong name
 
 Pause the video and click **Fix names** under the list of people. Each row shows one person found in the title; pick who
