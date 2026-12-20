@@ -7,6 +7,10 @@ Shows which actors are on screen, and when, for movies and TV episodes. Everythi
 **Status:** early. The plugin analyses films and episodes and shows who is in the current scene in Jellyfin's web player.
 Anyone can suggest a fix for a wrong name, and admins approve it. Other apps (Android TV, Infuse, Swiftfin) show nothing.
 
+
+| <img width="361" height="396" alt="image" src="https://github.com/user-attachments/assets/819fa8b7-fd1b-4778-9746-e0f3645dcdbd" /> | <img width="1384" height="744" alt="image" src="https://github.com/user-attachments/assets/ed3f0319-0cfc-48ca-a7da-922c2d9451be" /> |
+| --- | --- |
+
 ## Install the plugin
 
 Needs Jellyfin 12.4 or 10.11.11 on 64-bit Intel/AMD Linux.
