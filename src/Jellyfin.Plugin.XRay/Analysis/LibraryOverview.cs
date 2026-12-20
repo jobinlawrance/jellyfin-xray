@@ -15,7 +15,8 @@ public enum TitleState
 
 /// <param name="Started">The full analysis has begun and will carry on from where it stopped.</param>
 /// <param name="AnalysedUtc">When the saved result was made.</param>
-public sealed record TitleOverview(Guid Id, string Title, TitleState State, bool Started, DateTime? AnalysedUtc);
+/// <param name="ReadOnlyMedia">The result could not be saved next to the media.</param>
+public sealed record TitleOverview(Guid Id, string Title, TitleState State, bool Started, DateTime? AnalysedUtc, bool ReadOnlyMedia);
 
 /// <summary>Says which titles in the chosen libraries have X-Ray data, going by what is saved.</summary>
 public class LibraryOverview(AnalysisQueue queue, ResultStore store)
@@ -32,7 +33,8 @@ public class LibraryOverview(AnalysisQueue queue, ResultStore store)
                 Describe(item),
                 result is null ? TitleState.Waiting : result.Preview ? TitleState.Preview : TitleState.Analysed,
                 result is null or { Preview: true } && File.Exists(store.ProgressPath(item)),
-                result?.GeneratedAt.UtcDateTime));
+                result?.GeneratedAt.UtcDateTime,
+                await store.IsAwayFromMediaAsync(item, cancellationToken).ConfigureAwait(false)));
         }
 
         return titles;

@@ -28,6 +28,10 @@ public class ResultStore(IApplicationPaths paths, ILogger<ResultStore> logger)
     public async Task<XRaySummary?> SummarizeAsync(BaseItem item, CancellationToken cancellationToken)
         => (await FindAsync(item, cancellationToken).ConfigureAwait(false))?.Summary;
 
+    /// <summary>Whether the title's result had to be kept in the data folder because the media is read-only.</summary>
+    public async Task<bool> IsAwayFromMediaAsync(BaseItem item, CancellationToken cancellationToken)
+        => await FindAsync(item, cancellationToken).ConfigureAwait(false) is var (path, _) && path == FallbackPath(item);
+
     /// <summary>Saves a result. A full one replaces everything kept for the title so far.</summary>
     public async Task SaveAsync(BaseItem item, XRayDocument document, CancellationToken cancellationToken)
     {

@@ -72,6 +72,10 @@
           <p id="XRayRun" class="xray-quiet"></p>
         </div>
         <div class="xray-tiles" id="XRayTiles"></div>
+        <div class="xray-card" id="XRayReadOnly" hidden>
+          <h2>Some media folders are read-only</h2>
+          <p id="XRayReadOnlyText"></p>
+        </div>
         <div class="xray-card" id="XRayNextSection" hidden><h2>Up next</h2><ol id="XRayNext"></ol></div>
       </div>
 
@@ -252,6 +256,11 @@
 
         button.querySelector('span').textContent = idle ? 'Analyse now' : 'Stop';
         button.disabled = task.State === 'Cancelling';
+
+        var away = (titles || []).filter(function (t) { return t.ReadOnlyMedia; }).length;
+        find('XRayReadOnly').hidden = !away;
+        find('XRayReadOnlyText').textContent = 'Jellyfin could not save X-Ray data next to ' + away + (away === 1 ? ' title' : ' titles') +
+          ', so it is in Jellyfin\'s data folder instead. Everything works, but the data will not move with the files. To change that for titles analysed from now on, let Jellyfin write to the media folders.';
 
         find('XRayNextSection').hidden = !run.Next.length;
         find('XRayNext').replaceChildren.apply(find('XRayNext'), run.Next.map(function (title) {
