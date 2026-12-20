@@ -34,6 +34,7 @@ public class AnalysisTask(
 {
     // Time a quick result takes compared with a full one, for the progress bar.
     private const double PreviewCost = 0.15;
+    private const double RenameCost = 0.05;
 
     public string Name => "Analyse titles for X-Ray";
 
@@ -65,12 +66,18 @@ public class AnalysisTask(
     {
         var settings = Plugin.Settings;
         var titles = new List<Video>();
+        var grown = new List<Video>();
         var previews = new List<(Video Item, ThumbnailSheets Thumbnails)>();
         foreach (var item in queue.Titles(settings.LibraryIds))
         {
             var result = await store.SummarizeAsync(item, cancellationToken).ConfigureAwait(false);
             if (result is { Preview: false })
             {
+                if (castFinder.HasOthersThan(item, result.People.Select(p => p.Name)))
+                {
+                    grown.Add(item);
+                }
+
                 continue;
             }
 
@@ -83,7 +90,8 @@ public class AnalysisTask(
 
         store.DeleteProgressExcept(titles);
         logger.LogInformation("{Count} titles to analyse, {Previews} of them with trickplay images for a quick result first", titles.Count, previews.Count);
-        if (titles.Count == 0)
+        var renames = await FindRenamesAsync(grown, cancellationToken).ConfigureAwait(false);
+        if (titles.Count == 0 && renames.Count == 0)
         {
             return;
         }
@@ -95,49 +103,58 @@ public class AnalysisTask(
         var portraits = CreatePortraits(settings);
         var pipeline = new XRayPipeline(analyzer, ffmpeg, logger, throttle);
 
+        // Seconds each, and they improve titles that people may already be watching, so these go first.
+        var work = (renames.Count * RenameCost) + (previews.Count * PreviewCost) + titles.Count;
+        var renameShare = renames.Count * RenameCost / work;
+        await RunPassAsync(
+            AnalysisStage.UpdatingNames,
+            renames,
+            (i, _) => RenameAsync(renames[i], pipeline, portraits, cancellationToken),
+            analyzer,
+            value => progress.Report(100 * renameShare * value)).ConfigureAwait(false);
+
         // Everything gets a quick result before anything gets a full one, so X-Ray appears early.
-        var previewShare = previews.Count * PreviewCost / ((previews.Count * PreviewCost) + titles.Count);
+        var previewShare = previews.Count * PreviewCost / work;
         await RunPassAsync(
             AnalysisStage.Previewing,
             previews.Select(p => p.Item).ToList(),
-            (i, request, report) => pipeline.PreviewAsync(request, previews[i].Thumbnails, report, cancellationToken),
+            (i, report) => AnalyzeAsync(
+                previews[i].Item,
+                request => pipeline.PreviewAsync(request, previews[i].Thumbnails, report, cancellationToken),
+                null,
+                cancellationToken),
             analyzer,
-            null,
-            value => progress.Report(100 * previewShare * value),
-            cancellationToken).ConfigureAwait(false);
+            value => progress.Report(100 * (renameShare + (previewShare * value)))).ConfigureAwait(false);
         await RunPassAsync(
             AnalysisStage.RecognisingFaces,
             titles,
-            (_, request, report) => pipeline.AnalyzeAsync(request, report, cancellationToken),
+            (i, report) => AnalyzeAsync(titles[i], request => pipeline.AnalyzeAsync(request, report, cancellationToken), portraits, cancellationToken),
             analyzer,
-            portraits,
-            value => progress.Report(100 * (previewShare + ((1 - previewShare) * value))),
-            cancellationToken).ConfigureAwait(false);
+            value => progress.Report(100 * (1 - ((1 - value) * titles.Count / work)))).ConfigureAwait(false);
     }
 
     private async Task RunPassAsync(
         AnalysisStage stage,
         IReadOnlyList<Video> titles,
-        Func<int, AnalysisRequest, IProgress<double>, Task<XRayDocument>> analyze,
+        Func<int, IProgress<double>, Task<TitleOutcome>> process,
         IFaceAnalyzer analyzer,
-        TmdbPortraits? portraits,
-        Action<double> report,
-        CancellationToken cancellationToken)
+        Action<double> report)
     {
+        if (titles.Count == 0)
+        {
+            return;
+        }
+
         status.BeginPass(stage, titles.Select(t => (t.Id, libraryManager.Describe(t))).ToList());
         for (var i = 0; i < titles.Count; i++)
         {
             var index = i;
             status.BeginTitle(index, analyzer.UsesGpu);
-            var outcome = await AnalyzeAsync(
-                titles[index],
-                request => analyze(index, request, new InlineProgress(value =>
-                {
-                    status.ReportTitle(value);
-                    report((index + value) / titles.Count);
-                })),
-                portraits,
-                cancellationToken).ConfigureAwait(false);
+            var outcome = await process(index, new InlineProgress(value =>
+            {
+                status.ReportTitle(value);
+                report((index + value) / titles.Count);
+            })).ConfigureAwait(false);
             status.EndTitle(outcome);
             report((index + 1.0) / titles.Count);
         }
@@ -180,6 +197,55 @@ public class AnalysisTask(
         {
             // One bad file must not stop the rest of the library.
             logger.LogError(ex, "Could not analyse {Path}", item.Path);
+            return TitleOutcome.Failed;
+        }
+    }
+
+    /// <summary>Leaves out results from before faces were saved with them.</summary>
+    private async Task<List<Video>> FindRenamesAsync(List<Video> grown, CancellationToken cancellationToken)
+    {
+        var renames = new List<Video>();
+        foreach (var item in grown)
+        {
+            if (await store.LoadAsync(item, cancellationToken).ConfigureAwait(false) is { } document && XRayPipeline.CanRename(document))
+            {
+                renames.Add(item);
+            }
+        }
+
+        if (grown.Count > 0)
+        {
+            logger.LogInformation(
+                "The cast of {Count} analysed titles has grown. {Old} of them were analysed by version 0.1.7 or older and only get new names if their .xray.json file is deleted",
+                grown.Count,
+                grown.Count - renames.Count);
+        }
+
+        return renames;
+    }
+
+    private async Task<TitleOutcome> RenameAsync(Video item, XRayPipeline pipeline, TmdbPortraits? portraits, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await store.LoadAsync(item, cancellationToken).ConfigureAwait(false) is { } document)
+            {
+                var request = new AnalysisRequest(
+                    item.Path,
+                    await castFinder.FindAsync(item).ConfigureAwait(false),
+                    [],
+                    MorePortraits: portraits is null ? null : (member, token) => FindMoreAsync(portraits, member, token));
+                if (await pipeline.RenameAsync(document, request, cancellationToken).ConfigureAwait(false) is { } renamed)
+                {
+                    await corrections.SaveRenamedAsync(item, CorrectionService.VersionOf(document), renamed, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            return TitleOutcome.Finished;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Could not update the names of {Path}", item.Path);
             return TitleOutcome.Failed;
         }
     }

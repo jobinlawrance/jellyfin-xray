@@ -119,6 +119,42 @@ public sealed class CorrectionService(
             },
             cancellationToken);
 
+    /// <summary>Saves a result that was named again from a new cast, with the fixes and suggestions made for it.</summary>
+    /// <param name="version">The result it was made from.</param>
+    /// <returns>False if that result has been replaced since.</returns>
+    public Task<bool> SaveRenamedAsync(BaseItem item, string version, XRayDocument renamed, CancellationToken cancellationToken)
+        => LockedAsync(
+            async () =>
+            {
+                // Read again, as somebody may have fixed a name in the meantime.
+                if (await results.LoadAsync(item, cancellationToken).ConfigureAwait(false) is not { Preview: false } current || VersionOf(current) != version)
+                {
+                    return false;
+                }
+
+                var updated = CastUpdate.KeepCorrections(current, renamed);
+                await results.SaveAsync(item, updated, cancellationToken).ConfigureAwait(false);
+
+                // The faces keep their numbers, but people do not.
+                var suggestions = await LoadAsync(cancellationToken).ConfigureAwait(false);
+                if (suggestions.Exists(IsAboutThis))
+                {
+                    await SaveAsync(suggestions.Select(s => IsAboutThis(s) ? Move(s) : s).OfType<Suggestion>().ToList(), cancellationToken).ConfigureAwait(false);
+                }
+
+                return true;
+
+                bool IsAboutThis(Suggestion s) => s.ItemId == item.Id && s.Version == version;
+
+                Suggestion? Move(Suggestion s)
+                {
+                    var wanted = current.People.FirstOrDefault(p => p.Id == s.PersonId);
+                    var person = wanted is null ? null : updated.People.FirstOrDefault(p => p.IsSameAs(wanted));
+                    return wanted is not null && person is null ? null : s with { Version = VersionOf(updated), PersonId = person?.Id };
+                }
+            },
+            cancellationToken);
+
     /// <summary>Returns the fixes that could not be repeated when their title was analysed again.</summary>
     public Task<IReadOnlyList<KeptFix>> GetLostAsync(CancellationToken cancellationToken)
         => LockedAsync<IReadOnlyList<KeptFix>>(

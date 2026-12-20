@@ -428,7 +428,7 @@ components:
       type: object
       required: [Stage, UsesGpu, TitleId, TitleProgress, Total, Finished, Skipped, Failed, Next, Results]
       properties:
-        Stage: { type: string, enum: [Idle, FindingTitles, Downloading, LoadingModels, Previewing, RecognisingFaces] }
+        Stage: { type: string, enum: [Idle, FindingTitles, Downloading, LoadingModels, UpdatingNames, Previewing, RecognisingFaces], description: UpdatingNames is since version 0.1.11. }
         Download: { $ref: "#/components/schemas/Download" }
         UsesGpu: { type: boolean }
         TitleId: { $ref: "#/components/schemas/Id" }

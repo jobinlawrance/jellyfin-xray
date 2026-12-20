@@ -36,7 +36,7 @@ public static class FixCarrier
             }
 
             // The cast may have been edited since, which changes people's numbers.
-            var person = fixes[index].Person is { } wanted ? document.People.FirstOrDefault(p => IsSame(p, wanted)) : null;
+            var person = fixes[index].Person is { } wanted ? document.People.FirstOrDefault(p => p.IsSameAs(wanted)) : null;
             if (person is null && fixes[index].Person is not null)
             {
                 continue;
@@ -49,7 +49,4 @@ public static class FixCarrier
 
         return (document, placed);
     }
-
-    private static bool IsSame(XRayPerson left, XRayPerson right)
-        => left.TmdbId is not null && right.TmdbId is not null ? left.TmdbId == right.TmdbId : left.Name == right.Name;
 }

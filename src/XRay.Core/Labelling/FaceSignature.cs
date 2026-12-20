@@ -20,6 +20,14 @@ public static class FaceSignature
         return signature;
     }
 
+    /// <summary>Gives back the vector, at unit length.</summary>
+    public static float[] ToVector(byte[] signature)
+    {
+        var vector = Array.ConvertAll(signature, value => (float)(sbyte)value);
+        VectorMath.Normalize(vector);
+        return vector;
+    }
+
     /// <summary>Cosine similarity: 1 for the same face. Signatures from different models do not compare, and give 0.</summary>
     public static double Similarity(byte[] left, byte[] right)
     {

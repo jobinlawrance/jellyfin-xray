@@ -37,7 +37,9 @@ helps most.** In a test on three short film clips, the full cast took the time w
 1. In the dashboard, open **Plugins**, then **TMDb** and its settings, and raise **Max Cast Members**, for example to 60.
 2. Refresh the metadata of your libraries with **Search for missing metadata**, so that titles you already have get the
    longer list. Details you have edited yourself are kept.
-3. Titles analysed before keep their old names. To analyse one again, delete its `.xray.json` file and run the analysis.
+3. Click **Analyse now** on the X-Ray page, or wait for the nightly run. Titles that are already analysed get the new names
+   in seconds, without reading the video again. Only those analysed by version 0.1.7 or older have to be analysed again:
+   delete their `.xray.json` files first.
 
 Jellyfin also keeps only one photo per person. With a free [TMDB API key](https://www.themoviedb.org/settings/api) under
 **Settings**, X-Ray fetches a few more of the people it is unsure about. This made almost no difference in the same test, so

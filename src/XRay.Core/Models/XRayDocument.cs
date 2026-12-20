@@ -61,7 +61,12 @@ public sealed record MediaFingerprint(long Size, DateTime ModifiedUtc)
 /// <param name="Id">Key used within the document.</param>
 /// <param name="TmdbId">TMDB person ID, when known.</param>
 /// <param name="JellyfinId">Jellyfin person item ID, when known.</param>
-public sealed record XRayPerson(int Id, string Name, string? Role, string? TmdbId, string? JellyfinId);
+public sealed record XRayPerson(int Id, string Name, string? Role, string? TmdbId, string? JellyfinId)
+{
+    /// <summary>Whether this is the same person in another result, where they may have another number.</summary>
+    public bool IsSameAs(XRayPerson other)
+        => TmdbId is not null && other.TmdbId is not null ? TmdbId == other.TmdbId : Name == other.Name;
+}
 
 /// <param name="Id">Stable within the document.</param>
 /// <param name="PersonId">The matching <see cref="XRayPerson.Id"/>, or null if unidentified.</param>
@@ -88,4 +93,7 @@ public sealed record XRayCluster(
 public sealed record XRayThumbnail(double Time, double Left, double Top, double Width, double Height);
 
 /// <summary>The start of an <see cref="XRayDocument"/>, for when the rest is not needed.</summary>
-public sealed record XRaySummary(int Version, bool Preview, DateTimeOffset GeneratedAt, MediaFingerprint Media);
+public sealed record XRaySummary(int Version, bool Preview, DateTimeOffset GeneratedAt, MediaFingerprint Media, IReadOnlyList<XRaySummary.Person> People)
+{
+    public sealed record Person(string Name);
+}

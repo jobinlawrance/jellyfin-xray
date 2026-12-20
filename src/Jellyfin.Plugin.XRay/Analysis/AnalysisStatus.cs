@@ -10,6 +10,9 @@ public enum AnalysisStage
     Downloading,
     LoadingModels,
 
+    /// <summary>Naming faces found earlier again, in titles whose cast has grown.</summary>
+    UpdatingNames,
+
     /// <summary>Making rough results from trickplay images.</summary>
     Previewing,
     RecognisingFaces

@@ -63,6 +63,9 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
     // Portraits less alike than this are probably not of the same person.
     private const double MinPortraitLikeness = 0.25;
 
+    // By path, with null where no face was found. Every episode of a series has mostly the same cast.
+    private readonly Dictionary<string, float[]?> _portraits = [];
+
     /// <summary>Width frames are scaled to. Wider keeps smaller faces but costs memory.</summary>
     public int FrameWidth { get; init; } = 1280;
 
@@ -135,6 +138,33 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
         return document with { Preview = true };
     }
 
+    /// <summary>
+    /// Names the faces in a full result again, such as after its cast has grown, without reading the video. The answer
+    /// has no corrections: see <see cref="CastUpdate"/>.
+    /// </summary>
+    /// <returns>Null if the result was made by a version that did not save what faces look like.</returns>
+    public async Task<XRayDocument?> RenameAsync(XRayDocument document, AnalysisRequest request, CancellationToken cancellationToken)
+    {
+        if (!CanRename(document))
+        {
+            return null;
+        }
+
+        var references = await EmbedCastAsync(request.Cast, cancellationToken).ConfigureAwait(false);
+        var clusters = document.Clusters.Select(c => new FaceCluster(FaceSignature.ToVector(c.Signature!), c.Appearances)).ToList();
+        var labels = await LabelAsync(request, references, clusters, cancellationToken).ConfigureAwait(false);
+        logger.LogInformation("{Path}: {Named} of {Clusters} clusters named from the new cast", request.MediaPath, labels.Count(l => l is not null), clusters.Count);
+        return document with
+        {
+            GeneratedAt = DateTimeOffset.UtcNow,
+            People = PeopleOf(request.Cast),
+            Clusters = document.Clusters.Select((c, i) => Named(c, labels[i]) with { Corrected = false }).ToList()
+        };
+    }
+
+    /// <summary>Whether <see cref="RenameAsync"/> can do anything with a result.</summary>
+    public static bool CanRename(XRayDocument document) => !document.Preview && document.Clusters.All(c => c.Signature is not null);
+
     /// <summary>Gives each frame the stretch of the title nearest to it.</summary>
     internal static IReadOnlyList<TimeRange> Spans(IReadOnlyList<double> times, double duration)
         => times
@@ -189,12 +219,7 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             .ToList();
         var scenes = new SceneDetector().Detect(spans, frames.Select(f => f.Look).ToList());
         var clusters = new FaceClusterer().Cluster(sightings);
-        var labels = new CastLabeller().Label(clusters, references);
-        if (request.MorePortraits is { } find
-            && await AddPortraitsAsync(request.Cast, references, clusters, labels, find, cancellationToken).ConfigureAwait(false) is { } better)
-        {
-            labels = new CastLabeller().Label(clusters, better);
-        }
+        var labels = await LabelAsync(request, references, clusters, cancellationToken).ConfigureAwait(false);
 
         logger.LogInformation(
             "{Path}: {Scenes} scenes, {Faces} faces in {Clusters} clusters, {Named} of them named",
@@ -208,10 +233,33 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             GeneratedAt = DateTimeOffset.UtcNow,
             Duration = duration,
             Media = media,
-            People = request.Cast.Select((p, i) => new XRayPerson(i, p.Name, p.Role, p.TmdbId, p.JellyfinId)).ToList(),
+            People = PeopleOf(request.Cast),
             Scenes = scenes.Select(Rounded).ToList(),
             Clusters = clusters.Select((cluster, i) => Describe(i, cluster, labels[i], width, height)).ToList()
         };
+    }
+
+    private static List<XRayPerson> PeopleOf(IReadOnlyList<CastMember> cast)
+        => cast.Select((p, i) => new XRayPerson(i, p.Name, p.Role, p.TmdbId, p.JellyfinId)).ToList();
+
+    private static XRayCluster Named(XRayCluster cluster, ClusterLabel? label) => cluster with
+    {
+        PersonId = label?.CastIndex,
+        Confidence = Math.Round(label?.Confidence ?? 0, 3),
+        Similarity = Math.Round(label?.Similarity ?? 0, 3)
+    };
+
+    private async Task<IReadOnlyList<ClusterLabel?>> LabelAsync(
+        AnalysisRequest request,
+        IReadOnlyList<CastReference> references,
+        IReadOnlyList<FaceCluster> clusters,
+        CancellationToken cancellationToken)
+    {
+        var labels = new CastLabeller().Label(clusters, references);
+        return request.MorePortraits is { } find
+            && await AddPortraitsAsync(request.Cast, references, clusters, labels, find, cancellationToken).ConfigureAwait(false) is { } better
+            ? new CastLabeller().Label(clusters, better)
+            : labels;
     }
 
     /// <summary>Looks at the frames the log does not have yet.</summary>
@@ -279,6 +327,17 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
         var embeddings = new List<float[]>();
         foreach (var path in portraits)
         {
+            if (_portraits.TryGetValue(path, out var known))
+            {
+                if (known is not null)
+                {
+                    embeddings.Add(known);
+                }
+
+                continue;
+            }
+
+            var started = Stopwatch.GetTimestamp();
             if (ImageLoader.Load(path) is not { } image)
             {
                 logger.LogWarning("Could not read the portrait of {Name} at {Path}", name, path);
@@ -286,13 +345,20 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             }
 
             var faces = await analyzer.AnalyzeAsync(image, cancellationToken).ConfigureAwait(false);
-            if (faces.MaxBy(f => f.Box.Width * f.Box.Height) is { } face)
+            var face = faces.MaxBy(f => f.Box.Width * f.Box.Height);
+            _portraits[path] = face?.Embedding;
+            if (face is not null)
             {
                 embeddings.Add(face.Embedding);
             }
             else
             {
                 logger.LogDebug("No face found in the portrait of {Name}", name);
+            }
+
+            if (throttle is not null)
+            {
+                await throttle.PauseAsync(Stopwatch.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
             }
         }
 
