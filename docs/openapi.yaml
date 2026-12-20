@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Jellyfin X-Ray API
-  version: 0.1.9
+  version: 0.1.10
   license:
     name: GPL-3.0-only
     url: https://www.gnu.org/licenses/gpl-3.0.html
@@ -10,7 +10,7 @@ info:
     [X-Ray plugin](https://github.com/jobinlawrance/jellyfin-xray). Read the
     [guide for app developers](./index.html) first: most apps need only one request.
 
-    Describes plugin version 0.1.9 on Jellyfin 10.11 and 12. The API may still change before version 1.0.
+    Describes plugin version 0.1.10 on Jellyfin 10.11 and 12. The API may still change before version 1.0.
 
     - **Addresses** are relative to the Jellyfin server, including its base URL if it has one.
     - **Empty fields are left out.** A field described as optional is missing rather than `null`.
@@ -33,6 +33,23 @@ tags:
   - name: Administration
     description: Admins only. Other users get 403.
 paths:
+  /XRay/Info:
+    get:
+      tags: [Playback]
+      operationId: getInfo
+      summary: Whether the plugin is installed, and its version
+      description: |
+        Ask once after signing in to decide whether to offer X-Ray at all. Since version 0.1.10: older versions answer
+        404, as a server without the plugin does.
+      responses:
+        "200":
+          description: The plugin is installed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Info" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: The plugin is not installed, or older than 0.1.10.
   /XRay/Items/{itemId}:
     get:
       tags: [Playback]
@@ -289,6 +306,11 @@ components:
       type: string
       description: 32 hexadecimal digits. Requests may have dashes, answers do not.
       example: a3eb27c01b3efd7685f6f2f17e20bc2c
+    Info:
+      type: object
+      required: [Version]
+      properties:
+        Version: { type: string, description: "The plugin's version, as three numbers.", example: 0.1.10 }
     Person:
       type: object
       required: [Name]

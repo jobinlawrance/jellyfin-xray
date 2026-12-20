@@ -111,6 +111,13 @@ footer{border-top:1px solid var(--line);margin-top:4rem;padding-block:1.5rem 3re
 <p>Transcoding does not change the times, but a stream that starts part-way may count from zero. Use the position in the title, as you report it to Jellyfin.</p>
 <p>If your app cannot tell which media source is playing, ask <a href="reference.html#operation/getPlayingVersion"><code>/XRay/Items/{itemId}/Playing</code></a>. X-Ray's own web overlay does this.</p>
 
+<h2 id="check">Check for the plugin</h2>
+<p>To leave out X-Ray settings or buttons on servers that cannot use them, ask once after signing in:</p>
+<pre><code>GET /XRay/Info
+
+{ "Version": "0.1.10" }</code></pre>
+<p>A <code>404</code> means the plugin is not installed, or is older than 0.1.10, which added this. Version 0.1.9 has everything else on this page, so you can also skip the check and simply ask for timelines. Compare versions number by number: 0.1.10 is newer than 0.1.9.</p>
+
 <h2 id="fix">Let people fix wrong names</h2>
 <p>This is optional. Everyone who can watch a title can fix its names. An admin's fix applies at once, and anyone else's waits for an admin.</p>
 <ol>

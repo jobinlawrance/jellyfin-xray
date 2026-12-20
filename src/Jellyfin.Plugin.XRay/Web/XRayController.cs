@@ -22,6 +22,9 @@ public sealed record SceneResponse(double Start, double End, IReadOnlyList<int> 
 /// <param name="Preview">True for a rough result, whose names cannot be fixed yet.</param>
 public sealed record XRayResponse(bool Preview, IReadOnlyList<PersonResponse> People, IReadOnlyList<SceneResponse> Scenes);
 
+/// <param name="Version">The plugin's version, such as 0.1.10.</param>
+public sealed record InfoResponse(string Version);
+
 /// <param name="Id">The version being played, which has X-Ray data of its own.</param>
 /// <param name="Known">False while the player has not said yet which version it plays, so this is only the one asked about.</param>
 public sealed record PlayingResponse(Guid Id, bool Known);
@@ -30,6 +33,14 @@ public sealed record PlayingResponse(Guid Id, bool Known);
 [Route("XRay")]
 public class XRayController(ILibraryManager libraryManager, ISessionManager sessions, ResultStore store, SkipFinder skipFinder, AnalysisStatus status, LibraryOverview overview) : ControllerBase
 {
+    /// <summary>Lets other apps find out whether the plugin is installed, and what it can do.</summary>
+    [HttpGet("Info")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<InfoResponse> GetInfo()
+        // The fourth number only says which Jellyfin the build is for.
+        => new InfoResponse(typeof(Plugin).Assembly.GetName().Version!.ToString(3));
+
     /// <summary>Who is in each scene of a title.</summary>
     [HttpGet("Items/{itemId}")]
     [Authorize]
