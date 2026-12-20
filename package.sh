@@ -24,10 +24,10 @@ package() { # <.NET version> <plugin version> <Jellyfin series> <oldest Jellyfin
     done
     cp src/XRay.GpuWorker/bin/Release/net10.0/linux-x64/publish/xray-gpu "$out/"
     cp logo.png "$out/"
-    python3 - "$out" "$2" "$4" "$address" <<'PY'
+    python3 - "$out" "$2" "$4" "$address" "$3" <<'PY'
 import datetime, hashlib, json, pathlib, sys, zipfile
 
-folder, version, abi, address = pathlib.Path(sys.argv[1]), *sys.argv[2:]
+folder, version, abi, address, series = pathlib.Path(sys.argv[1]), *sys.argv[2:]
 about = {
     "guid": "4ad3cb05-0b52-4a3c-93a5-6f0f1a0c7f0e",
     "name": "X-Ray",
@@ -52,7 +52,7 @@ plugins[0].update(about)
 plugins[0]["versions"] = [v for v in plugins[0]["versions"] if v["version"] != version]
 plugins[0]["versions"].insert(0, {
     "version": version,
-    "changelog": "See the release notes on GitHub.",
+    "changelog": f"For Jellyfin {series}. See the release notes on GitHub.",
     "targetAbi": abi,
     "sourceUrl": f"{address}/{package.name}",
     "checksum": hashlib.md5(package.read_bytes()).hexdigest(),  # Jellyfin only supports MD5 here.
