@@ -18,6 +18,7 @@
     #XRayPage .xray-card{padding:1.2em 1.4em;margin-bottom:1.2em;border-radius:.6em;background:var(--xray-fill)}
     #XRayPage .xray-card h2{margin:0 0 .3em;font-size:1.25em}
     #XRayPage .xray-card p{margin:.3em 0}
+    #XRayPage .xray-card a{color:var(--xray-accent)}
     #XRayPage .xray-quiet{opacity:.75}
     #XRayPage progress{display:block;width:100%;height:.5em;margin:1em 0 .8em;accent-color:var(--xray-accent)}
     #XRayPage .xray-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:1em;margin-bottom:1.2em}
@@ -72,6 +73,11 @@
           <p id="XRayRun" class="xray-quiet"></p>
         </div>
         <div class="xray-tiles" id="XRayTiles"></div>
+        <div class="xray-card" id="XRayCastLimit" hidden>
+          <h2>X-Ray could name more people</h2>
+          <p id="XRayCastLimitText"></p>
+          <p><a href="#/configurationpage?name=TMDb">Open the TMDb settings</a></p>
+        </div>
         <div class="xray-card" id="XRayReadOnly" hidden>
           <h2>Some media folders are read-only</h2>
           <p id="XRayReadOnlyText"></p>
@@ -139,6 +145,7 @@
   <script>
     (function () {
       var pluginId = '4ad3cb05-0b52-4a3c-93a5-6f0f1a0c7f0e';
+      var tmdbPluginId = 'b8715ed1-6c47-4528-9ad3-f72deb539cd4';
       var page = document.querySelector('#XRayPage');
       var find = function (id) { return page.querySelector('#' + id); };
       var button = find('XRayToggle');
@@ -223,6 +230,7 @@
           case 'LoadingModels': return ['Getting face recognition ready', '', null];
           default:
             if (!run.Title) return ['Moving to the next title', '', null];
+            if (run.Stage === 'UpdatingNames') return ['Updating names in ' + run.Title, 'Its cast has grown since it was analysed.', null];
             return [(run.Stage === 'Previewing' ? 'Quick look at ' : 'Analysing ') + run.Title,
               Math.floor(run.TitleProgress * 100) + '% on the ' + (run.UsesGpu ? 'GPU' : 'CPU') + ', running for ' +
               time((Date.now() - Date.parse(run.TitleStartedUtc)) / 1000) + '.',
@@ -249,7 +257,8 @@
 
       function runText() {
         var step = run.Stage === 'Previewing' ? 'Step 1 of 2, rough results from the preview images Jellyfin already has'
-          : run.Stage === 'RecognisingFaces' ? 'Step 2 of 2, recognising faces in the video' : '';
+          : run.Stage === 'RecognisingFaces' ? 'Step 2 of 2, recognising faces in the video'
+          : run.Stage === 'UpdatingNames' ? 'Updating names where the cast has grown' : '';
         return step && run.Total && step + ': ' + (run.Finished + run.Skipped + run.Failed) + ' of ' + run.Total + ' titles done.';
       }
 
@@ -434,6 +443,18 @@
         });
       }
 
+      // Jellyfin's own default of 15 leaves out many people who are on screen.
+      function checkCastLimit() {
+        return ApiClient.getPluginConfiguration(tmdbPluginId).then(function (config) {
+          find('XRayCastLimit').hidden = !(config.MaxCastMembers <= 15);
+          find('XRayCastLimitText').textContent = 'Jellyfin keeps only the first ' + config.MaxCastMembers +
+            ' cast members of each title, and X-Ray can only name those. Set Max Cast Members to about 60, then refresh your libraries with Search for missing metadata. The next run updates the names.';
+        }).catch(function () {
+          // The TMDb plugin has been removed, so its limit does not matter.
+          find('XRayCastLimit').hidden = true;
+        });
+      }
+
       // Settings
 
       function loadSettings() {
@@ -523,6 +544,7 @@
       page.addEventListener('pageshow', function () {
         titlesKey = '';
         refresh();
+        checkCastLimit();
         loadSettings().then(function (ready) {
           // Nothing happens until a library is chosen, so start a new admin there.
           if (!ready) openTab(find('XRayTabSettings'));
