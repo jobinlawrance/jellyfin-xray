@@ -18,6 +18,7 @@ namespace Jellyfin.Plugin.XRay.Analysis;
 public class AnalysisTask(
     AnalysisQueue queue,
     CastFinder castFinder,
+    TmdbKey tmdbKey,
     TrickplayFinder trickplayFinder,
     SkipFinder skipFinder,
     ResultStore store,
@@ -89,6 +90,7 @@ public class AnalysisTask(
         var renderNode = settings.UseGpu ? FindRenderNode() : null;
         using var analyzer = await CreateAnalyzerAsync(settings, renderNode, cancellationToken).ConfigureAwait(false);
         var ffmpeg = new FfmpegOptions { FfmpegPath = encoder.EncoderPath, FfprobePath = encoder.ProbePath, VaapiDevice = renderNode };
+        var portraits = CreatePortraits(settings);
         var pipeline = new XRayPipeline(analyzer, ffmpeg, logger, throttle);
 
         // Everything gets a quick result before anything gets a full one, so X-Ray appears early.
@@ -98,6 +100,7 @@ public class AnalysisTask(
             previews.Select(p => p.Item).ToList(),
             (i, request, report) => pipeline.PreviewAsync(request, previews[i].Thumbnails, report, cancellationToken),
             analyzer,
+            null,
             value => progress.Report(100 * previewShare * value),
             cancellationToken).ConfigureAwait(false);
         await RunPassAsync(
@@ -105,6 +108,7 @@ public class AnalysisTask(
             titles,
             (_, request, report) => pipeline.AnalyzeAsync(request, report, cancellationToken),
             analyzer,
+            portraits,
             value => progress.Report(100 * (previewShare + ((1 - previewShare) * value))),
             cancellationToken).ConfigureAwait(false);
     }
@@ -114,6 +118,7 @@ public class AnalysisTask(
         IReadOnlyList<BaseItem> titles,
         Func<int, AnalysisRequest, IProgress<double>, Task<XRayDocument>> analyze,
         IFaceAnalyzer analyzer,
+        TmdbPortraits? portraits,
         Action<double> report,
         CancellationToken cancellationToken)
     {
@@ -129,25 +134,35 @@ public class AnalysisTask(
                     status.ReportTitle(value);
                     report((index + value) / titles.Count);
                 })),
+                portraits,
                 cancellationToken).ConfigureAwait(false);
             status.EndTitle(outcome);
             report((index + 1.0) / titles.Count);
         }
     }
 
-    private async Task<TitleOutcome> AnalyzeAsync(BaseItem item, Func<AnalysisRequest, Task<XRayDocument>> analyze, CancellationToken cancellationToken)
+    private async Task<TitleOutcome> AnalyzeAsync(
+        BaseItem item,
+        Func<AnalysisRequest, Task<XRayDocument>> analyze,
+        TmdbPortraits? portraits,
+        CancellationToken cancellationToken)
     {
         try
         {
             var cast = await castFinder.FindAsync(item).ConfigureAwait(false);
-            if (cast.All(member => member.Portraits.Count == 0))
+            if (cast.All(member => member.Portraits.Count == 0 && (portraits is null || member.TmdbId is null)))
             {
                 logger.LogInformation("Skipping {Name}: its cast has no portraits yet", item.Name);
                 return TitleOutcome.Skipped;
             }
 
             var skip = await skipFinder.FindAsync(item).ConfigureAwait(false);
-            var document = await analyze(new AnalysisRequest(item.Path, cast, skip, store.ProgressPath(item))).ConfigureAwait(false);
+            var document = await analyze(new AnalysisRequest(
+                item.Path,
+                cast,
+                skip,
+                store.ProgressPath(item),
+                portraits is null ? null : (member, token) => FindMoreAsync(portraits, member, token))).ConfigureAwait(false);
             if (document.Preview)
             {
                 await store.SaveAsync(item, document, cancellationToken).ConfigureAwait(false);
@@ -166,6 +181,19 @@ public class AnalysisTask(
             return TitleOutcome.Failed;
         }
     }
+
+    private static async Task<IReadOnlyList<string>> FindMoreAsync(TmdbPortraits portraits, CastMember member, CancellationToken cancellationToken)
+        => member.TmdbId is { } id ? await portraits.FindAsync(id, cancellationToken).ConfigureAwait(false) : [];
+
+    /// <summary>Returns null if the admin has given no TMDB key.</summary>
+    private TmdbPortraits? CreatePortraits(PluginConfiguration settings)
+        => tmdbKey.Find(settings) is { } key
+            ? new TmdbPortraits(
+                Path.Combine(serverConfiguration.ApplicationPaths.DataPath, "xray", "portraits"),
+                httpClientFactory.CreateClient(NamedClient.Default),
+                key,
+                logger)
+            : null;
 
     private async Task<IFaceAnalyzer> CreateAnalyzerAsync(PluginConfiguration settings, string? renderNode, CancellationToken cancellationToken)
     {

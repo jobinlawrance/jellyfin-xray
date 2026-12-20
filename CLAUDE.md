@@ -35,7 +35,7 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 ### Cast and reference images
 
 - **Jellyfin first:** cast, roles, billing order, TMDB person IDs, one primary headshot per person, episode guest stars.
-- **TMDB fallback:** only for what Jellyfin lacks, i.e. extra portraits (`/person/{id}/images`) and tagged stills (`/person/{id}/tagged_images`), fetched only for low-confidence clusters, then cached.
+- **TMDB fallback:** only for what Jellyfin lacks, i.e. extra portraits (`/person/{id}/images`), fetched only for low-confidence clusters in the full pass, then cached for 150 days in `<data>/xray/portraits`. Tagged stills (`/person/{id}/tagged_images`) are not used: they often show several people. The effect on real titles has not been measured yet, as that needs a key.
 - **TMDB key:** reuse a key the admin entered in the TMDb plugin if that plugin is installed; otherwise ask during plugin setup. Do **not** borrow Jellyfin's compiled-in TMDB key.
 
 ## v1 scope and behaviour

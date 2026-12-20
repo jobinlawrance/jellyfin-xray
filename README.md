@@ -22,6 +22,13 @@ Needs Jellyfin 12.4 or 10.11.11 on 64-bit Intel/AMD Linux.
 
 Turning on **trickplay** for a library in Jellyfin gives its titles a rough X-Ray much sooner.
 
+## Recognise more people
+
+Jellyfin keeps one photo per person, which is sometimes not enough. With a free
+[TMDB API key](https://www.themoviedb.org/settings/api) under **Settings**, X-Ray fetches a few more photos of the people
+it is unsure about. A key already entered in Jellyfin's TMDb plugin is used automatically. This applies to titles analysed
+from then on. This product uses the TMDB API but is not endorsed or certified by TMDB.
+
 ## Graphics cards
 
 | GPU | Reading the video | Recognising faces |

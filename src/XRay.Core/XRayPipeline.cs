@@ -19,11 +19,16 @@ public sealed record CastMember(string Name, string? Role, string? TmdbId, strin
 /// Where to note what has been seen so far, so a stopped analysis carries on from there, or null to always start
 /// afresh. The caller deletes it once the result is saved.
 /// </param>
+/// <param name="MorePortraits">
+/// Returns paths of further portraits of a cast member. Asked only about people who may be one of the faces that the
+/// given portraits leave in doubt.
+/// </param>
 public sealed record AnalysisRequest(
     string MediaPath,
     IReadOnlyList<CastMember> Cast,
     IReadOnlyList<TimeRange> Skip,
-    string? ProgressPath = null);
+    string? ProgressPath = null,
+    Func<CastMember, CancellationToken, Task<IReadOnlyList<string>>>? MorePortraits = null);
 
 /// <summary>Lets the host slow the pipeline down while the server is busy.</summary>
 public interface IWorkThrottle
@@ -42,6 +47,21 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
 
     // How far either side of a frame its faces are assumed to stay, in seconds.
     private const double MaxReach = 5;
+
+    // Names less certain than this are worth a second look.
+    private const double SureConfidence = 0.4;
+
+    // Someone seen for less than this many seconds is not worth fetching anything for.
+    private const double MinDoubtfulTime = 10;
+
+    // Most people to fetch portraits of for one title.
+    private const int MaxLookedUp = 10;
+
+    // Someone this unlike every doubtful face is not one of them.
+    private const double MinLikeness = 0.1;
+
+    // Portraits less alike than this are probably not of the same person.
+    private const double MinPortraitLikeness = 0.25;
 
     /// <summary>Width frames are scaled to. Wider keeps smaller faces but costs memory.</summary>
     public int FrameWidth { get; init; } = 1280;
@@ -85,7 +105,7 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             log.Frames.Count,
             Stopwatch.GetElapsedTime(started).TotalSeconds);
         progress?.Report(1);
-        return Conclude(request, media, video.Duration, log.Frames, references, width, height);
+        return await ConcludeAsync(request, media, video.Duration, log.Frames, references, width, height, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Makes a rough result from small pictures that already exist, without reading the video.</summary>
@@ -108,7 +128,11 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
         }
 
         progress?.Report(1);
-        return Conclude(request, media, video.Duration, log.Frames, references, width, height) with { Preview = true };
+
+        // The full analysis looks up whoever is still in doubt.
+        var document = await ConcludeAsync(request with { MorePortraits = null }, media, video.Duration, log.Frames, references, width, height, cancellationToken)
+            .ConfigureAwait(false);
+        return document with { Preview = true };
     }
 
     /// <summary>Gives each frame the stretch of the title nearest to it.</summary>
@@ -145,14 +169,15 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
     private static TimeRange Rounded(TimeRange range) => new(Math.Round(range.Start, 3), Math.Round(range.End, 3));
 
     /// <summary>Works out who is who, and where scenes change, from what was seen.</summary>
-    private XRayDocument Conclude(
+    private async Task<XRayDocument> ConcludeAsync(
         AnalysisRequest request,
         MediaFingerprint media,
         double duration,
         IReadOnlyList<WatchedFrame> frames,
         IReadOnlyList<CastReference> references,
         int width,
-        int height)
+        int height,
+        CancellationToken cancellationToken)
     {
         var spans = Spans(frames.Select(f => f.Time).ToList(), duration);
         var sightings = frames
@@ -165,6 +190,12 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
         var scenes = new SceneDetector().Detect(spans, frames.Select(f => f.Look).ToList());
         var clusters = new FaceClusterer().Cluster(sightings);
         var labels = new CastLabeller().Label(clusters, references);
+        if (request.MorePortraits is { } find
+            && await AddPortraitsAsync(request.Cast, references, clusters, labels, find, cancellationToken).ConfigureAwait(false) is { } better)
+        {
+            labels = new CastLabeller().Label(clusters, better);
+        }
+
         logger.LogInformation(
             "{Path}: {Scenes} scenes, {Faces} faces in {Clusters} clusters, {Named} of them named",
             request.MediaPath,
@@ -233,26 +264,7 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
         var references = new List<CastReference>();
         for (var i = 0; i < cast.Count; i++)
         {
-            var embeddings = new List<float[]>();
-            foreach (var path in cast[i].Portraits)
-            {
-                if (ImageLoader.Load(path) is not { } image)
-                {
-                    logger.LogWarning("Could not read the portrait of {Name} at {Path}", cast[i].Name, path);
-                    continue;
-                }
-
-                var faces = await analyzer.AnalyzeAsync(image, cancellationToken).ConfigureAwait(false);
-                if (faces.MaxBy(f => f.Box.Width * f.Box.Height) is { } face)
-                {
-                    embeddings.Add(face.Embedding);
-                }
-                else
-                {
-                    logger.LogDebug("No face found in the portrait of {Name}", cast[i].Name);
-                }
-            }
-
+            var embeddings = await EmbedPortraitsAsync(cast[i].Name, cast[i].Portraits, cancellationToken).ConfigureAwait(false);
             if (embeddings.Count > 0)
             {
                 references.Add(new CastReference(i, embeddings));
@@ -260,5 +272,82 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
         }
 
         return references;
+    }
+
+    private async Task<List<float[]>> EmbedPortraitsAsync(string name, IReadOnlyList<string> portraits, CancellationToken cancellationToken)
+    {
+        var embeddings = new List<float[]>();
+        foreach (var path in portraits)
+        {
+            if (ImageLoader.Load(path) is not { } image)
+            {
+                logger.LogWarning("Could not read the portrait of {Name} at {Path}", name, path);
+                continue;
+            }
+
+            var faces = await analyzer.AnalyzeAsync(image, cancellationToken).ConfigureAwait(false);
+            if (faces.MaxBy(f => f.Box.Width * f.Box.Height) is { } face)
+            {
+                embeddings.Add(face.Embedding);
+            }
+            else
+            {
+                logger.LogDebug("No face found in the portrait of {Name}", name);
+            }
+        }
+
+        return embeddings;
+    }
+
+    /// <summary>
+    /// Gets further portraits of the people most likely to be one of the faces still in doubt. Returns all references
+    /// with those added, or null if there is nothing new.
+    /// </summary>
+    private async Task<IReadOnlyList<CastReference>?> AddPortraitsAsync(
+        IReadOnlyList<CastMember> cast,
+        IReadOnlyList<CastReference> references,
+        IReadOnlyList<FaceCluster> clusters,
+        IReadOnlyList<ClusterLabel?> labels,
+        Func<CastMember, CancellationToken, Task<IReadOnlyList<string>>> find,
+        CancellationToken cancellationToken)
+    {
+        var doubtful = clusters.Where((c, i) => c.ScreenTime >= MinDoubtfulTime && (labels[i]?.Confidence ?? 0) < SureConfidence).ToList();
+        if (doubtful.Count == 0)
+        {
+            return null;
+        }
+
+        var known = references.ToDictionary(r => r.CastIndex, r => r.Embeddings);
+        var candidates = Enumerable.Range(0, cast.Count)
+            .Select(i => (Index: i, Likeness: known.TryGetValue(i, out var embeddings)
+                ? doubtful.Max(c => embeddings.Max(e => (double)VectorMath.Dot(c.Embedding, e)))
+                : double.MaxValue))
+            .Where(c => c.Likeness >= MinLikeness)
+            .OrderByDescending(c => c.Likeness)
+            .Take(MaxLookedUp)
+            .ToList();
+        var added = 0;
+        foreach (var (index, _) in candidates)
+        {
+            var paths = await find(cast[index], cancellationToken).ConfigureAwait(false);
+            var embeddings = known.TryGetValue(index, out var before) ? before.ToList() : [];
+            foreach (var embedding in await EmbedPortraitsAsync(cast[index].Name, paths, cancellationToken).ConfigureAwait(false))
+            {
+                // Some pictures are filed under the wrong person. The first one has to be trusted.
+                if (embeddings.Count == 0 || embeddings.Max(e => (double)VectorMath.Dot(e, embedding)) >= MinPortraitLikeness)
+                {
+                    embeddings.Add(embedding);
+                    added++;
+                }
+            }
+
+            if (embeddings.Count > 0)
+            {
+                known[index] = embeddings;
+            }
+        }
+
+        logger.LogInformation("{Doubtful} faces in doubt, so {Portraits} more portraits of {People} people were compared", doubtful.Count, added, candidates.Count);
+        return added == 0 ? null : known.OrderBy(k => k.Key).Select(k => new CastReference(k.Key, k.Value)).ToList();
     }
 }

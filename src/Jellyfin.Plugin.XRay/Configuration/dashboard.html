@@ -111,6 +111,15 @@
             <div id="XRayLibraries"></div>
           </div>
           <div class="xray-card">
+            <h2>More photos of the cast</h2>
+            <div class="inputContainer">
+              <label class="inputLabel" for="XRayTmdbKey">TMDB API key (optional)</label>
+              <input is="emby-input" type="password" id="XRayTmdbKey" autocomplete="off" />
+              <div class="fieldDescription">When one photo is not enough to tell who someone is, X-Ray compares more from TMDB. Leave this empty to use the key entered in the TMDb plugin, if there is one. You can get a key for free in your TMDB account settings. Only TMDB's numbers for the people are sent.</div>
+            </div>
+            <p class="xray-quiet">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+          </div>
+          <div class="xray-card">
             <h2>Performance</h2>
             <div class="checkboxContainer checkboxContainer-withDescription">
               <label><input is="emby-checkbox" type="checkbox" id="XRayUseGpu" /><span>Use the GPU when possible</span></label>
@@ -446,6 +455,7 @@
             add(list, 'div', '', 'checkboxContainer').append(label);
           });
           find('XRayUseGpu').checked = config.UseGpu;
+          find('XRayTmdbKey').value = config.TmdbKey || '';
           return chosen.length > 0;
         });
       }
@@ -456,6 +466,7 @@
         ApiClient.getPluginConfiguration(pluginId).then(function (config) {
           config.LibraryIds = Array.from(page.querySelectorAll('#XRayLibraries input:checked'), function (box) { return box.value; });
           config.UseGpu = find('XRayUseGpu').checked;
+          config.TmdbKey = find('XRayTmdbKey').value.trim();
           return ApiClient.updatePluginConfiguration(pluginId, config);
         }).then(function (result) {
           titlesKey = '';

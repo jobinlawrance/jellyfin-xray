@@ -129,6 +129,77 @@ public class MediaTests
     }
 
     [Fact]
+    public async Task Pipeline_LooksUpPortraitsOnlyWhileSomeoneIsInDoubt()
+    {
+        using var video = await TestVideo.CreateAsync(12, 24);
+        var portrait = video.Path + ".png";
+        try
+        {
+            using (var bitmap = new SKBitmap(64, 64))
+            using (var stream = File.Create(portrait))
+            {
+                bitmap.Encode(stream, SKEncodedImageFormat.Png, 100);
+            }
+
+            // The analyzer sees the same person in the video and in every picture.
+            var asked = new List<string>();
+            Task<IReadOnlyList<string>> Find(CastMember member, CancellationToken token)
+            {
+                asked.Add(member.Name);
+                return Task.FromResult<IReadOnlyList<string>>(member.Name == "Ann" ? [portrait] : []);
+            }
+
+            var pipeline = new XRayPipeline(new CountingAnalyzer(), new FfmpegOptions(), NullLogger.Instance);
+            var unknown = new AnalysisRequest(video.Path, [new("Bob", null, "1", null, []), new("Ann", null, "2", null, [])], [], null, Find);
+            var lookedUp = await pipeline.AnalyzeAsync(unknown, null, default);
+            Assert.Equal(["Bob", "Ann"], asked);
+            Assert.Equal(1, lookedUp.Clusters.Single().PersonId);
+
+            asked.Clear();
+            var known = unknown with { Cast = [new("Bob", null, "1", null, [portrait]), unknown.Cast[1]] };
+            Assert.Equal(0, (await pipeline.AnalyzeAsync(known, null, default)).Clusters.Single().PersonId);
+            Assert.Empty(asked);
+        }
+        finally
+        {
+            File.Delete(portrait);
+        }
+    }
+
+    [Theory]
+    [InlineData(0.6f, true)]
+    [InlineData(0f, false)]
+    public async Task Pipeline_IgnoresPortraitsUnlikeTheOnesItHas(float likenessToHeadshot, bool named)
+    {
+        // The headshot is only a little like the person in the video, and the second picture exactly like them.
+        var random = new Random(3);
+        var headshot = TestData.Identity(random);
+        var seen = Mix(headshot, TestData.Identity(random), 0.2f);
+        var second = likenessToHeadshot > 0 ? Mix(headshot, seen, likenessToHeadshot) : seen;
+        using var video = await TestVideo.CreateAsync(12, 24);
+        string[] pictures = [video.Path + ".1.png", video.Path + ".2.png"];
+        try
+        {
+            for (var i = 0; i < pictures.Length; i++)
+            {
+                using var bitmap = new SKBitmap(64 + i, 64);
+                using var stream = File.Create(pictures[i]);
+                bitmap.Encode(stream, SKEncodedImageFormat.Png, 100);
+            }
+
+            var analyzer = new WidthAnalyzer(width => width == 64 ? headshot : width == 65 ? second : seen);
+            var request = new AnalysisRequest(video.Path, [new("Ann", null, "1", null, [pictures[0]])], [], null, (_, _) => Task.FromResult<IReadOnlyList<string>>([pictures[1]]));
+            var document = await new XRayPipeline(analyzer, new FfmpegOptions(), NullLogger.Instance).AnalyzeAsync(request, null, default);
+
+            Assert.Equal(named ? 0 : null, document.Clusters.Single().PersonId);
+        }
+        finally
+        {
+            Array.ForEach(pictures, File.Delete);
+        }
+    }
+
+    [Fact]
     public async Task Ffmpeg_ReportsUnreadableFiles()
         => await Assert.ThrowsAsync<InvalidDataException>(
             () => TimesAsync(new FrameReader(new FfmpegOptions()), "/nonexistent.mkv", FrameChoice.Keyframes, 0));
@@ -300,6 +371,29 @@ public class MediaTests
         }
 
         public void Dispose() => File.Delete(Path);
+    }
+
+    /// <summary>A unit vector made of <paramref name="share"/> parts of one and the rest of the other.</summary>
+    private static float[] Mix(float[] one, float[] other, float share)
+    {
+        var mixed = new float[one.Length];
+        VectorMath.AddScaled(mixed, one, share);
+        VectorMath.AddScaled(mixed, other, MathF.Sqrt(1 - (share * share)));
+        VectorMath.Normalize(mixed);
+        return mixed;
+    }
+
+    /// <summary>Sees whoever belongs to pictures of that width.</summary>
+    private sealed class WidthAnalyzer(Func<int, float[]> who) : IFaceAnalyzer
+    {
+        public bool UsesGpu => false;
+
+        public void Dispose()
+        {
+        }
+
+        public Task<IReadOnlyList<DetectedFace>> AnalyzeAsync(RgbFrame frame, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<DetectedFace>>([TestData.Face(who(frame.Width))]);
     }
 
     /// <summary>Sees the same person in every frame.</summary>
