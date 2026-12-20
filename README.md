@@ -30,10 +30,19 @@ Turning on **trickplay** for a library in Jellyfin gives its titles a rough X-Ra
 
 ## Recognise more people
 
-Jellyfin keeps one photo per person, which is sometimes not enough. With a free
-[TMDB API key](https://www.themoviedb.org/settings/api) under **Settings**, X-Ray fetches a few more photos of the people
-it is unsure about. A key already entered in Jellyfin's TMDb plugin is used automatically. This applies to titles analysed
-from then on. This product uses the TMDB API but is not endorsed or certified by TMDB.
+X-Ray can only name people in Jellyfin's cast list, and Jellyfin keeps just the first 15 for each title. **Raising that
+helps most.** In a test on three short film clips, the full cast took the time with a name from 32% to 57%, from 79% to
+82%, and left the third at 93%.
+
+1. In the dashboard, open **Plugins**, then **TMDb** and its settings, and raise **Max Cast Members**, for example to 60.
+2. Refresh the metadata of your libraries with **Search for missing metadata**, so that titles you already have get the
+   longer list. Details you have edited yourself are kept.
+3. Titles analysed before keep their old names. To analyse one again, delete its `.xray.json` file and run the analysis.
+
+Jellyfin also keeps only one photo per person. With a free [TMDB API key](https://www.themoviedb.org/settings/api) under
+**Settings**, X-Ray fetches a few more of the people it is unsure about. This made almost no difference in the same test, so
+it is optional. A key already entered in Jellyfin's TMDb plugin is used automatically. This product uses the TMDB API but is
+not endorsed or certified by TMDB.
 
 ## Graphics cards
 

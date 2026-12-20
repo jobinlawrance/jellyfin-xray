@@ -35,7 +35,8 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 ### Cast and reference images
 
 - **Jellyfin first:** cast, roles, billing order, TMDB person IDs, one primary headshot per person, episode guest stars.
-- **TMDB fallback:** only for what Jellyfin lacks, i.e. extra portraits (`/person/{id}/images`), fetched only for low-confidence clusters in the full pass, then cached for 150 days in `<data>/xray/portraits`. Tagged stills (`/person/{id}/tagged_images`) are not used: they often show several people. The effect on real titles has not been measured yet, as that needs a key.
+- **TMDB fallback:** only for what Jellyfin lacks, i.e. extra portraits (`/person/{id}/images`), fetched only for low-confidence clusters in the full pass, then cached for 150 days in `<data>/xray/portraits`. Tagged stills (`/person/{id}/tagged_images`) are not used: they often show several people. Measured on three clips (3 to 10 minutes): almost no gain (4 s more of 879 named on one, none on the others) and no wrong names.
+- **Cast length matters far more:** Jellyfin's TMDb plugin keeps 15 people by default (`MaxCastMembers`). After raising it, "Search for missing metadata" is enough to add the rest (tested on 10.11 and 12). The full cast raised the named time on the same clips from 32% to 57%, 79% to 82% and 93% to 93%, with one photo each. Actors from other films added to the cast as decoys were never named.
 - **TMDB key:** reuse a key the admin entered in the TMDb plugin if that plugin is installed; otherwise ask during plugin setup. Do **not** borrow Jellyfin's compiled-in TMDB key.
 
 ## v1 scope and behaviour
