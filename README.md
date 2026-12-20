@@ -5,13 +5,24 @@
 Shows which actors are on screen, and when, for movies and TV episodes. Everything is computed locally.
 
 **Status:** early. The plugin analyses films and episodes and shows who is in the current scene in Jellyfin's web player.
-Anyone can suggest a fix for a wrong name, and admins approve it. Other apps (Android TV, Infuse, Swiftfin) show nothing.
+Anyone can suggest a fix for a wrong name, and admins approve it. Other apps are listed under [Apps](#apps).
 
 Developed largely with AI assistance (Claude), reviewed and tested by the maintainer.
 
 
 | <img width="361" height="396" alt="image" src="https://github.com/user-attachments/assets/819fa8b7-fd1b-4778-9746-e0f3645dcdbd" /> | <img width="1384" height="744" alt="image" src="https://github.com/user-attachments/assets/ed3f0319-0cfc-48ca-a7da-922c2d9451be" /> |
 | --- | --- |
+
+## Apps
+
+| App | Status | Pull request |
+|---|---|---|
+| Jellyfin in a web browser | Works | Part of this plugin |
+| [Litefin](https://github.com/MoazSalem/litefin) (Samsung and LG TVs, Android TV, Fire TV, desktop) | Planned, first | None yet |
+| [Fladder](https://github.com/DonutWare/Fladder) (Android, iPhone, iPad, desktop) | Planned, second | None yet |
+
+Every app needs the plugin on your server. Apps that are not listed show nothing yet. To add X-Ray to one, see
+[Use it in your own app](#use-it-in-your-own-app).
 
 ## Install the plugin
 
