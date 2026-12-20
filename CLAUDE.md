@@ -11,7 +11,7 @@ Design whiteboard (source of the decisions below): https://claude.ai/artifact/Af
   - Cast data via `ILibraryManager.GetPeople(item)`.
   - Frames via Jellyfin's bundled ffmpeg (run as a process). With HW decode, scale on the GPU too: copying full-size frames back is slower than software decoding.
   - Inference via `Microsoft.ML.OnnxRuntime`: in-process on the CPU, in a separate program (`xray-gpu`, `src/XRay.GpuWorker`) on the GPU. **Use the GPU when a usable one is found, otherwise fall back to the CPU.**
-  - GPU support is part of the plugin. Intel works today (VAAPI + OpenVINO execution provider; Jellyfin's Docker image already has the driver). The OpenVINO library (~130 MB) is **downloaded on first use**, not bundled. NVIDIA and AMD are untested.
+  - GPU support is part of the plugin. Intel works today (VAAPI + OpenVINO execution provider; Jellyfin's Docker image already has the driver). The OpenVINO library (~130 MB) is **downloaded on first use**, not bundled. It is skipped when no GPU is Intel's (checked through `/sys/class/drm`; any GPU counts, not just the decoding one). NVIDIA and AMD recognise faces on the CPU; their fallbacks were only tested with a faked make, never on real cards.
   - **Never load GPU libraries into Jellyfin itself.** Its Docker image preloads jemalloc, which Intel's driver crashes with (`free(): invalid size`), taking the server down. `xray-gpu` starts without `LD_PRELOAD` and falls back to the CPU if it fails. Test GPU changes in the real Docker image.
   - ONNX Runtime sends telemetry to Microsoft by default; `OnnxFaceAnalyzer` turns it off before the library loads. Recheck when upgrading it.
   - Images via SkiaSharp (already shipped with Jellyfin).

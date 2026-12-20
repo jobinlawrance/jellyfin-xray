@@ -179,13 +179,19 @@ public class AnalysisTask(
             return new OnnxFaceAnalyzer(models);
         }
 
+        if (!RenderNodes.AnyMayBeIntel())
+        {
+            logger.LogInformation("Recognising faces on the CPU: only Intel GPUs are supported for this, and there is none");
+            return new OnnxFaceAnalyzer(models);
+        }
+
         try
         {
             var library = await new OpenVinoStore(folder, http, logger, downloads).EnsureAsync(cancellationToken).ConfigureAwait(false);
             var program = Path.Combine(Path.GetDirectoryName(typeof(Plugin).Assembly.Location)!, "xray-gpu");
             return await GpuFaceAnalyzer.StartAsync(program, models, library, () => new OnnxFaceAnalyzer(models), logger, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException)
         {
             logger.LogWarning(ex, "Intel GPU support could not be installed, recognising faces on the CPU");
             return new OnnxFaceAnalyzer(models);
@@ -195,15 +201,15 @@ public class AnalysisTask(
     /// <summary>The GPU chosen in Jellyfin's playback settings, or the first one present.</summary>
     private string? FindRenderNode()
     {
-        const string Devices = "/dev/dri";
-        if (!Directory.Exists(Devices))
+        var present = RenderNodes.All();
+        if (present.Count == 0)
         {
             return null;
         }
 
         var encoding = serverConfiguration.GetEncodingOptions();
         return new[] { encoding.VaapiDevice, encoding.QsvDevice }
-            .Concat(Directory.GetFiles(Devices, "renderD*").Order())
+            .Concat(present)
             .FirstOrDefault(File.Exists);
     }
 
