@@ -11,6 +11,8 @@ namespace Jellyfin.Plugin.XRay.Analysis;
 /// </summary>
 public static class TitleVersions
 {
+    private static readonly char[] _separators = [' ', '-', '_', '.', '[', ']'];
+
     /// <summary>The version that stands for the title: the item itself if it has only one.</summary>
     public static Video MainVersionOf(this ILibraryManager libraryManager, Video item)
     {
@@ -58,17 +60,25 @@ public static class TitleVersions
         var title = main is Episode episode
             ? string.Create(CultureInfo.InvariantCulture, $"{episode.SeriesName} S{episode.ParentIndexNumber:00}E{episode.IndexNumber:00}")
             : main.Name;
-        return main.Id == item.Id ? title : $"{title} ({VersionName(item.Path)})";
+        return main.Id == item.Id ? title : $"{title} ({VersionName(item.Path, main.Path)})";
     }
 
-    /// <summary>"Film (2001) - 4K.mkv" in the folder "Film (2001)" is the version "4K".</summary>
-    private static string VersionName(string path)
+    /// <summary>What sets a file's name apart: "Film (2001) - 4K.mkv" in the folder "Film (2001)" is the version "4K".</summary>
+    private static string VersionName(string path, string mainPath)
     {
         var file = Path.GetFileNameWithoutExtension(path);
-        var folder = Path.GetFileName(Path.GetDirectoryName(path));
-        var rest = !string.IsNullOrEmpty(folder) && file.StartsWith(folder, StringComparison.OrdinalIgnoreCase)
-            ? file[folder.Length..].Trim(' ', '-', '_', '.', '[', ']')
-            : file;
+        var folder = Path.GetFileName(Path.GetDirectoryName(path)) ?? string.Empty;
+        var shared = file.StartsWith(folder, StringComparison.OrdinalIgnoreCase)
+            ? folder.Length
+            : file.AsSpan().CommonPrefixLength(Path.GetFileNameWithoutExtension(mainPath));
+
+        // Back to the start of a word, so that 1080p next to 10bit does not become 80p.
+        while (shared > 0 && shared < file.Length && !_separators.Contains(file[shared]) && !_separators.Contains(file[shared - 1]))
+        {
+            shared--;
+        }
+
+        var rest = file[shared..].Trim(_separators);
         return rest.Length > 0 ? rest : file;
     }
 
