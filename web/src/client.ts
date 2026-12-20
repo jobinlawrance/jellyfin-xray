@@ -1,9 +1,11 @@
 // Shows who is in the current scene over Jellyfin's web player, while it is paused or its controls are visible.
 
-import { type Person, type Scene, type XRay, getXRay, portraitUrl } from './api';
+import { type Person, type Scene, type XRay, getPlaying, getXRay, portraitUrl } from './api';
 import { FIX_STYLE, closeFix, openFix } from './fix';
 
 const REFRESH_MS = 250;
+const VERSION_RETRY_MS = 1000;
+const VERSION_TRIES = 15;
 const STYLE = `
 .xray{position:fixed;z-index:1100;top:5.5em;left:2em;width:min(21em,40vw);max-height:calc(100vh - 15em);overflow-y:auto;
  color:#fff;opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s;text-shadow:0 1px 3px #000;scrollbar-width:thin}
@@ -19,6 +21,9 @@ const STYLE = `
 @media (max-width:40em){.xray{left:.8em;font-size:.85em;width:60vw}}`;
 
 let panel: HTMLElement | undefined;
+/** What is being played. The same title with another address may be another version of it. */
+let playing: { titleId: string; address: string } | undefined;
+/** The version being played, once its X-Ray data has been found. */
 let itemId: string | undefined;
 let data: XRay | undefined;
 let shown: Scene | undefined;
@@ -33,20 +38,39 @@ function playingItemId(): string | undefined {
     return currentControls()?.querySelector<HTMLElement>('.btnUserRating[data-id]')?.dataset.id;
 }
 
-async function load(id: string | undefined): Promise<void> {
-    if (id !== itemId) {
-        data = undefined;
-        closeFix();
+/** Gives the title itself if the player never says which version it plays. */
+async function findVersion(titleId: string, isCurrent: () => boolean): Promise<string> {
+    for (let i = 0; i < VERSION_TRIES && isCurrent(); i++) {
+        const version = await getPlaying(titleId);
+        if (version.Known) return version.Id;
+        await new Promise(resolve => setTimeout(resolve, VERSION_RETRY_MS));
     }
+    return titleId;
+}
 
-    itemId = id;
-    if (!id) return;
+async function start(now: typeof playing): Promise<void> {
+    playing = now;
+    itemId = undefined;
+    data = undefined;
+    closeFix();
+    if (!now) return;
+    try {
+        const id = await findVersion(now.titleId, () => playing === now);
+        // Something else may have started in the meantime.
+        if (playing !== now) return;
+        itemId = id;
+        await load(id);
+    } catch {
+        // Not a title the server knows: there is simply nothing to show.
+    }
+}
+
+async function load(id: string): Promise<void> {
     try {
         const result = await getXRay(id);
-        // Another title may have started in the meantime.
         if (itemId === id) data = result;
     } catch {
-        // Not analysed yet: there is simply nothing to show.
+        // Not analysed yet.
     }
 }
 
@@ -121,7 +145,8 @@ function render(scene: Scene, { People: people, Preview: preview }: XRay): void 
 function update(): void {
     const video = document.querySelector<HTMLVideoElement>('.videoPlayerContainer video');
     const id = video ? playingItemId() : undefined;
-    if (id !== itemId) void load(id);
+    const address = video?.currentSrc ?? '';
+    if (id !== playing?.titleId || (id && address !== playing?.address)) void start(id ? { titleId: id, address } : undefined);
 
     const scene = video ? data?.Scenes.find(s => video.currentTime >= s.Start && video.currentTime < s.End) : undefined;
     if (video && data && scene) {

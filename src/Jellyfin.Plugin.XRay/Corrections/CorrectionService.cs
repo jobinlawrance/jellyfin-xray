@@ -39,12 +39,12 @@ public sealed class CorrectionService(
         => LockedAsync<IReadOnlyList<Suggestion>>(async () => (await LoadAsync(cancellationToken).ConfigureAwait(false)).ToList(), cancellationToken);
 
     /// <summary>Names a cluster at once. Returns false if the result has changed since, or has no such cluster or person.</summary>
-    public Task<bool> CorrectAsync(BaseItem item, string version, int clusterId, int? personId, CancellationToken cancellationToken)
+    public Task<bool> CorrectAsync(Video item, string version, int clusterId, int? personId, CancellationToken cancellationToken)
         => LockedAsync(() => ApplyAsync(item, version, clusterId, personId, cancellationToken), cancellationToken);
 
     /// <summary>Keeps a fix for an admin to decide on, in place of this user's earlier one for the same cluster.</summary>
     /// <returns>False if the result has changed since, or has no such cluster or person.</returns>
-    public Task<bool> SuggestAsync(BaseItem item, string version, int clusterId, int? personId, Guid userId, CancellationToken cancellationToken)
+    public Task<bool> SuggestAsync(Video item, string version, int clusterId, int? personId, Guid userId, CancellationToken cancellationToken)
         => LockedAsync(
             async () =>
             {
@@ -96,12 +96,12 @@ public sealed class CorrectionService(
             cancellationToken);
 
     /// <summary>Saves a new full result, with the fixes made to the title's earlier ones.</summary>
-    public Task SaveNewAsync(BaseItem item, XRayDocument document, CancellationToken cancellationToken)
+    public Task SaveNewAsync(Video item, XRayDocument document, CancellationToken cancellationToken)
         => LockedAsync(
             async () =>
             {
                 var all = await LoadFixesAsync(cancellationToken).ConfigureAwait(false);
-                var title = KeptFix.TitleOf(item);
+                var title = KeptFix.TitleOf(libraryManager.MainVersionOf(item));
                 var fixes = all.Where(f => f.Title == title).ToList();
                 var (corrected, placed) = FixCarrier.Carry(document, fixes.Select(f => f.Fix).ToList());
                 await results.SaveAsync(item, corrected, cancellationToken).ConfigureAwait(false);
@@ -142,7 +142,7 @@ public sealed class CorrectionService(
             },
             cancellationToken);
 
-    private async Task<bool> ApplyAsync(BaseItem item, string version, int clusterId, int? personId, CancellationToken cancellationToken)
+    private async Task<bool> ApplyAsync(Video item, string version, int clusterId, int? personId, CancellationToken cancellationToken)
     {
         if (await FindAsync(item, version, clusterId, personId, cancellationToken).ConfigureAwait(false) is not { } document)
         {
@@ -154,11 +154,16 @@ public sealed class CorrectionService(
         // Results made by older versions lack signatures, so fixes to them cannot be kept.
         if (document.Clusters.First(c => c.Id == clusterId).Signature is { } signature)
         {
-            var title = KeptFix.TitleOf(item);
+            var title = KeptFix.TitleOf(libraryManager.MainVersionOf(item));
             var fix = new FaceFix(signature, document.People.FirstOrDefault(p => p.Id == personId));
-            var others = (await LoadFixesAsync(cancellationToken).ConfigureAwait(false))
-                .Where(f => f.Title != title || !f.Fix.Signature.AsSpan().SequenceEqual(signature));
-            await SaveFixesAsync(others.Append(new KeptFix(Guid.NewGuid(), title, fix, DateTime.UtcNow)).ToList(), cancellationToken).ConfigureAwait(false);
+            var all = await LoadFixesAsync(cancellationToken).ConfigureAwait(false);
+
+            // An earlier fix for this face may have been made in another version, where it looks slightly different.
+            var earlier = all.Where(f => f.Title == title).ToList();
+            var placed = FixCarrier.Carry(document, earlier.Select(f => f.Fix).ToList()).Placed;
+            var replaced = earlier.Where((f, i) => placed[i]?.Id == clusterId || f.Fix.Signature.AsSpan().SequenceEqual(signature));
+            await SaveFixesAsync(all.Except(replaced).Append(new KeptFix(Guid.NewGuid(), title, fix, DateTime.UtcNow)).ToList(), cancellationToken).ConfigureAwait(false);
+            await RepeatInOtherVersionsAsync(item, fix, cancellationToken).ConfigureAwait(false);
         }
 
         // Settled, so what others suggested for it is too.
@@ -172,8 +177,22 @@ public sealed class CorrectionService(
         return true;
     }
 
+    /// <summary>Applies a fix to the title's other files that have been analysed. The rest get it when they are.</summary>
+    private async Task RepeatInOtherVersionsAsync(Video item, FaceFix fix, CancellationToken cancellationToken)
+    {
+        foreach (var version in libraryManager.VersionsOf(item).Where(v => v.Id != item.Id))
+        {
+            if (await results.LoadAsync(version, cancellationToken).ConfigureAwait(false) is { Preview: false } document
+                && FixCarrier.Carry(document, [fix]) is var (corrected, placed)
+                && placed[0] is not null)
+            {
+                await results.SaveAsync(version, corrected, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
     /// <summary>The result a fix is about, if it is still there and the fix makes sense for it.</summary>
-    private async Task<XRayDocument?> FindAsync(BaseItem item, string version, int clusterId, int? personId, CancellationToken cancellationToken)
+    private async Task<XRayDocument?> FindAsync(Video item, string version, int clusterId, int? personId, CancellationToken cancellationToken)
         // A rough result is about to be replaced, and the fix would go with it.
         => await results.LoadAsync(item, cancellationToken).ConfigureAwait(false) is { Preview: false } document
             && VersionOf(document) == version

@@ -10,8 +10,8 @@ public class AnalysisQueue(ILibraryManager libraryManager, IUserManager userMana
 {
     private static readonly TimeSpan _newlyAdded = TimeSpan.FromDays(14);
 
-    /// <summary>Newly added titles first, then those watched most recently, then everything else by date added.</summary>
-    public IReadOnlyList<BaseItem> Titles(Guid[] libraryIds)
+    /// <summary>Newly added titles first, then those watched most recently, then everything else by date added. Includes every version.</summary>
+    public IReadOnlyList<Video> Titles(Guid[] libraryIds)
     {
         if (libraryIds.Length == 0)
         {
@@ -20,7 +20,7 @@ public class AnalysisQueue(ILibraryManager libraryManager, IUserManager userMana
 
         var users = userManager.GetUsers().ToList();
         var newSince = DateTime.UtcNow - _newlyAdded;
-        return libraryManager
+        var titles = libraryManager
             .GetItemList(new InternalItemsQuery
             {
                 IncludeItemTypes = [BaseItemKind.Movie, BaseItemKind.Episode],
@@ -28,13 +28,16 @@ public class AnalysisQueue(ILibraryManager libraryManager, IUserManager userMana
                 IsVirtualItem = false,
                 Recursive = true
             })
-            .Where(item => item.IsFileProtocol && File.Exists(item.Path))
+            .OfType<Video>()
             .Select(item => (Item: item, Watched: users.Max(user => userDataManager.GetUserData(user, item)?.LastPlayedDate)))
             .OrderByDescending(t => t.Item.DateCreated >= newSince)
             .ThenByDescending(t => t.Item.DateCreated >= newSince ? t.Item.DateCreated : DateTime.MinValue)
             .ThenByDescending(t => t.Watched ?? DateTime.MinValue)
             .ThenByDescending(t => t.Item.DateCreated)
             .Select(t => t.Item)
+            .ToList();
+        return libraryManager.WithOtherVersions(titles)
+            .Where(item => item.IsFileProtocol && File.Exists(item.Path))
             .ToList();
     }
 }

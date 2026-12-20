@@ -11,9 +11,9 @@ namespace Jellyfin.Plugin.XRay.Analysis;
 public class SkipFinder(IMediaSegmentManager segments, ILibraryManager libraryManager)
 {
     /// <summary>Returns what Jellyfin knows, which is nothing unless a plugin such as Intro Skipper has looked.</summary>
-    public async Task<IReadOnlyList<TimeRange>> FindAsync(BaseItem item)
+    public async Task<IReadOnlyList<TimeRange>> FindAsync(Video item)
     {
-        if (item is not Episode)
+        if (libraryManager.MainVersionOf(item) is not Episode)
         {
             return [];
         }

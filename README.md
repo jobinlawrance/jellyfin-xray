@@ -57,6 +57,11 @@ different cut or audio language does not matter. Fixes that match nobody clearly
 analysed by version 0.1.7 or older have to be analysed again before their fixes can be kept: delete the title's
 `.xray.json` file and run the analysis.
 
+## Several versions of a title
+
+If Jellyfin groups several files under one title, such as a 4K copy or another cut, each is analysed by itself and the
+player shows the names for the one being played. Fixing a name in one version fixes it in the others too.
+
 ## Build it yourself
 
 Run `./package.sh` (needs the .NET 9 and .NET 10 SDKs, Node.js and Python 3) and copy the

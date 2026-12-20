@@ -180,7 +180,7 @@ public class CorrectionsController(
                 found.Add(new SuggestionResponse(
                     suggestion.Id,
                     item.Id,
-                    LibraryOverview.Describe(item),
+                    libraryManager.Describe(item),
                     version,
                     cluster.Id,
                     cluster.Thumbnails.Count,
@@ -216,7 +216,7 @@ public class CorrectionsController(
     public async Task<ActionResult<IReadOnlyList<LostFixResponse>>> GetLostFixes(CancellationToken cancellationToken)
         => (await corrections.GetLostAsync(cancellationToken).ConfigureAwait(false))
             .Select(fix => libraryManager.FindFor(User, fix.LostFor!.Value) is { } item
-                ? new LostFixResponse(fix.Id, item.Id, LibraryOverview.Describe(item), fix.Fix.Person is { } person ? PersonResponse.Of(person) : null)
+                ? new LostFixResponse(fix.Id, item.Id, libraryManager.Describe(item), fix.Fix.Person is { } person ? PersonResponse.Of(person) : null)
                 : null)
             .OfType<LostFixResponse>()
             .ToList();

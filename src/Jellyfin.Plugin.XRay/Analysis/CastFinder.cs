@@ -13,11 +13,12 @@ namespace Jellyfin.Plugin.XRay.Analysis;
 public class CastFinder(ILibraryManager libraryManager, ILogger<CastFinder> logger)
 {
     /// <summary>Cast in billing order. An episode gets the series regulars, then its own guest stars.</summary>
-    public async Task<IReadOnlyList<CastMember>> FindAsync(BaseItem item)
+    public async Task<IReadOnlyList<CastMember>> FindAsync(Video item)
     {
-        var people = item is Episode { Series: { } series }
-            ? libraryManager.GetPeople(series).Concat(libraryManager.GetPeople(item))
-            : libraryManager.GetPeople(item);
+        var title = libraryManager.MainVersionOf(item);
+        var people = title is Episode { Series: { } series }
+            ? libraryManager.GetPeople(series).Concat(libraryManager.GetPeople(title))
+            : libraryManager.GetPeople(title);
 
         var cast = new List<CastMember>();
         foreach (var person in people.Where(p => p.Type is PersonKind.Actor or PersonKind.GuestStar).DistinctBy(p => p.Name))

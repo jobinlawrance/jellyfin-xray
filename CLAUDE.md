@@ -46,6 +46,7 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 - **Throttle** analysis while anyone is streaming or transcoding.
 - Store results **next to the media**; fall back to the plugin data folder if the media is read-only (warn the admin).
 - File replaced or multiple versions: **analyse again and carry fixes over by face**. Not by audio fingerprint: the new file may have another audio language or cut.
+- **Versions of one title** (`TitleVersions.cs`): each file is analysed. Only the main one is sure to have the cast and episode number, so always read those through `MainVersionOf`. The web player's page names only the title, so the overlay asks the server which file the session plays.
 - **List everyone in the current scene**, as close to Prime Video as possible, not just the faces visible at that instant: from when they appear, through short cutaways (45 s), until about 15 s after they leave. Not for the whole scene: scenes run to minutes, so names lingered long after people left.
 - Unmatched / low-confidence faces are **hidden** from viewers.
 - Per-item JSON exposed via a plugin API controller.

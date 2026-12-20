@@ -2,6 +2,7 @@ using System.Reflection;
 using Jellyfin.Plugin.XRay.Analysis;
 using MediaBrowser.Common.Api;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Session;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -21,9 +22,13 @@ public sealed record SceneResponse(double Start, double End, IReadOnlyList<int> 
 /// <param name="Preview">True for a rough result, whose names cannot be fixed yet.</param>
 public sealed record XRayResponse(bool Preview, IReadOnlyList<PersonResponse> People, IReadOnlyList<SceneResponse> Scenes);
 
+/// <param name="Id">The version being played, which has X-Ray data of its own.</param>
+/// <param name="Known">False while the player has not said yet which version it plays, so this is only the one asked about.</param>
+public sealed record PlayingResponse(Guid Id, bool Known);
+
 [ApiController]
 [Route("XRay")]
-public class XRayController(ILibraryManager libraryManager, ResultStore store, SkipFinder skipFinder, AnalysisStatus status, LibraryOverview overview) : ControllerBase
+public class XRayController(ILibraryManager libraryManager, ISessionManager sessions, ResultStore store, SkipFinder skipFinder, AnalysisStatus status, LibraryOverview overview) : ControllerBase
 {
     /// <summary>Who is in each scene of a title.</summary>
     [HttpGet("Items/{itemId}")]
@@ -44,6 +49,32 @@ public class XRayController(ILibraryManager libraryManager, ResultStore store, S
             document.Preview,
             document.People.Select(PersonResponse.Of).ToList(),
             Timeline.Build(document, Plugin.Settings.MinConfidence, skip).Select(s => new SceneResponse(s.Start, s.End, s.People)).ToList());
+    }
+
+    /// <summary>Which version of a title this device is playing. The web player's page only names the title.</summary>
+    [HttpGet("Items/{itemId}/Playing")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult<PlayingResponse> GetPlaying(Guid itemId)
+    {
+        if (libraryManager.FindFor(User, itemId) is not { } item)
+        {
+            return NotFound();
+        }
+
+        var versions = libraryManager.VersionsOf(item).Select(v => v.Id).ToList();
+        if (versions.Count < 2)
+        {
+            return new PlayingResponse(itemId, true);
+        }
+
+        var (userId, deviceId) = (User.GetUserId(), User.GetDeviceId());
+        var playing = sessions.Sessions
+            .Where(s => s.DeviceId == deviceId && s.UserId == userId && s.NowPlayingItem is { } now && versions.Contains(now.Id))
+            .Select(s => Guid.TryParse(s.PlayState?.MediaSourceId, out var id) ? id : Guid.Empty)
+            .FirstOrDefault(versions.Contains);
+        return playing == Guid.Empty ? new PlayingResponse(itemId, false) : new PlayingResponse(playing, true);
     }
 
     /// <summary>What the analysis is doing. Admins only, since it names titles.</summary>

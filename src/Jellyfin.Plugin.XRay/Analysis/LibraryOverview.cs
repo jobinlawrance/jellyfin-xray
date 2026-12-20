@@ -1,6 +1,4 @@
-using System.Globalization;
-using MediaBrowser.Controller.Entities;
-using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Library;
 
 namespace Jellyfin.Plugin.XRay.Analysis;
 
@@ -19,7 +17,7 @@ public enum TitleState
 public sealed record TitleOverview(Guid Id, string Title, TitleState State, bool Started, DateTime? AnalysedUtc, bool ReadOnlyMedia);
 
 /// <summary>Says which titles in the chosen libraries have X-Ray data, going by what is saved.</summary>
-public class LibraryOverview(AnalysisQueue queue, ResultStore store)
+public class LibraryOverview(AnalysisQueue queue, ResultStore store, ILibraryManager libraryManager)
 {
     /// <summary>Returns every title in the order they are analysed.</summary>
     public async Task<IReadOnlyList<TitleOverview>> GetAsync(CancellationToken cancellationToken)
@@ -30,7 +28,7 @@ public class LibraryOverview(AnalysisQueue queue, ResultStore store)
             var result = await store.SummarizeAsync(item, cancellationToken).ConfigureAwait(false);
             titles.Add(new TitleOverview(
                 item.Id,
-                Describe(item),
+                libraryManager.Describe(item),
                 result is null ? TitleState.Waiting : result.Preview ? TitleState.Preview : TitleState.Analysed,
                 result is null or { Preview: true } && File.Exists(store.ProgressPath(item)),
                 result?.GeneratedAt.UtcDateTime,
@@ -39,9 +37,4 @@ public class LibraryOverview(AnalysisQueue queue, ResultStore store)
 
         return titles;
     }
-
-    public static string Describe(BaseItem item)
-        => item is Episode episode
-            ? string.Create(CultureInfo.InvariantCulture, $"{episode.SeriesName} S{episode.ParentIndexNumber:00}E{episode.IndexNumber:00}")
-            : item.Name;
 }

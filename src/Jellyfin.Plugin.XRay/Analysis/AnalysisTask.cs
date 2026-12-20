@@ -4,6 +4,7 @@ using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Net;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
@@ -23,6 +24,7 @@ public class AnalysisTask(
     SkipFinder skipFinder,
     ResultStore store,
     CorrectionService corrections,
+    ILibraryManager libraryManager,
     PlaybackThrottle throttle,
     AnalysisStatus status,
     IMediaEncoder encoder,
@@ -62,8 +64,8 @@ public class AnalysisTask(
     private async Task RunAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         var settings = Plugin.Settings;
-        var titles = new List<BaseItem>();
-        var previews = new List<(BaseItem Item, ThumbnailSheets Thumbnails)>();
+        var titles = new List<Video>();
+        var previews = new List<(Video Item, ThumbnailSheets Thumbnails)>();
         foreach (var item in queue.Titles(settings.LibraryIds))
         {
             var result = await store.SummarizeAsync(item, cancellationToken).ConfigureAwait(false);
@@ -115,14 +117,14 @@ public class AnalysisTask(
 
     private async Task RunPassAsync(
         AnalysisStage stage,
-        IReadOnlyList<BaseItem> titles,
+        IReadOnlyList<Video> titles,
         Func<int, AnalysisRequest, IProgress<double>, Task<XRayDocument>> analyze,
         IFaceAnalyzer analyzer,
         TmdbPortraits? portraits,
         Action<double> report,
         CancellationToken cancellationToken)
     {
-        status.BeginPass(stage, titles.Select(t => (t.Id, LibraryOverview.Describe(t))).ToList());
+        status.BeginPass(stage, titles.Select(t => (t.Id, libraryManager.Describe(t))).ToList());
         for (var i = 0; i < titles.Count; i++)
         {
             var index = i;
@@ -142,7 +144,7 @@ public class AnalysisTask(
     }
 
     private async Task<TitleOutcome> AnalyzeAsync(
-        BaseItem item,
+        Video item,
         Func<AnalysisRequest, Task<XRayDocument>> analyze,
         TmdbPortraits? portraits,
         CancellationToken cancellationToken)

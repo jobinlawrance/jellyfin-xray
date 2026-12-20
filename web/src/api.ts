@@ -31,6 +31,11 @@ function client(): ApiClient {
     return window.ApiClient;
 }
 
+/** Id is the version being played; Known is false until the player has told the server which one that is. */
+export async function getPlaying(itemId: string): Promise<{ Id: string; Known: boolean }> {
+    return await client().getJSON(client().getUrl(`XRay/Items/${itemId}/Playing`)) as { Id: string; Known: boolean };
+}
+
 export async function getXRay(itemId: string): Promise<XRay> {
     return await client().getJSON(client().getUrl(`XRay/Items/${itemId}`)) as XRay;
 }
