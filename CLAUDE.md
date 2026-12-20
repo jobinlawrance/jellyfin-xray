@@ -70,6 +70,12 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 ## v2 notes (not now)
 
 - Selecting a person in the list shows more about them from TMDB, as Prime Video does. In Litefin the list can already be browsed with the remote; OK on a person does nothing yet.
+- **Masked characters** (Spider-Man, Iron Man, Batman): face recognition cannot link them to the actor, but TMDB's cast gives the character's name. Nothing here has been tried yet. Ideas, in the order to try them:
+  1. An image-text model (CLIP or similar, ONNX) scores people without a usable face against this title's character names ("Spider-Man"). It may already know famous characters, so no reference pictures are needed.
+  2. Follow a costume through the title: when the mask comes off in one shot, the face names the costume everywhere else.
+  3. Reference pictures of characters, if 1 is too weak. Check what TheTVDB, Comic Vine and Wikidata offer, and their licences.
+  4. Let people name a masked character once, kept like other fixes.
+  Watch for several actors with the same character in one film, and for toys, posters and statues. Stay closed-set, and hide low-confidence matches as with faces.
 - Key on TMDB ID + duration; align timestamps with shot signatures, or Chromaprint where the audio language is the same.
 - Upload metadata only: `{tmdb_id, segment, person_id, confidence}`. Never face images or embeddings.
 - Trust via submission counts, agreement voting, admin-corrected entries weighted higher.

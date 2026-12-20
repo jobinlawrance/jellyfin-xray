@@ -7,6 +7,9 @@ Shows which actors are on screen, and when, for movies and TV episodes. Everythi
 **Status:** early. The plugin analyses films and episodes and shows who is in the current scene in Jellyfin's web player.
 Anyone can suggest a fix for a wrong name, and admins approve it. Other apps are listed under [Apps](#apps).
 
+**Names can be wrong or missing.** People are recognised by machine learning, which is not perfect. Faces that are
+masked, turned away, dark or small are often missed. See [Fix a wrong name](#fix-a-wrong-name).
+
 Developed largely with AI assistance (Claude), reviewed and tested by the maintainer.
 
 
