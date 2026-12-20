@@ -18,8 +18,8 @@ Developed largely with AI assistance (Claude), reviewed and tested by the mainta
 | App | Status | Pull request |
 |---|---|---|
 | Jellyfin in a web browser | Works | Part of this plugin |
-| [Litefin](https://github.com/MoazSalem/litefin) (Samsung and LG TVs, Android TV, Fire TV, desktop) | Planned, first | None yet |
-| [Fladder](https://github.com/DonutWare/Fladder) (Android, iPhone, iPad, desktop) | Planned, second | None yet |
+| [Litefin](https://github.com/MoazSalem/litefin) (Samsung and LG TVs, Android TV, Fire TV, desktop) | Being tested, in [this branch](https://github.com/jobinlawrance/litefin/tree/xray) | None yet |
+| [Fladder](https://github.com/DonutWare/Fladder) (Android, iPhone, iPad, desktop) | Being tested, in [this branch](https://github.com/jobinlawrance/Fladder/tree/xray) | None yet |
 
 Every app needs the plugin on your server. Apps that are not listed show nothing yet. To add X-Ray to one, see
 [Use it in your own app](#use-it-in-your-own-app).
