@@ -56,7 +56,8 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 ## Distribution and licence
 
 - Code licence: **GPL-3.0**.
-- Ship from our own plugin repository manifest first; apply to the official catalog once stable.
+- Ship from our own plugin repository manifest. The official catalog is built from plugins in Jellyfin's own GitHub organisation, and no way to submit others was found (checked December 2026).
+- awesome-jellyfin lists community plugins by pull request, for projects at least 4 weeks old. Jellyfin's community rules want projects written mainly by AI marked as such, and no AI-written issues, pull requests or posts.
 
 ## Still open
 
