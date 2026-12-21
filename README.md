@@ -22,6 +22,8 @@ Developed largely with AI assistance (Claude), reviewed and tested by the mainta
 |---|---|---|
 | Jellyfin in a web browser | Works | Part of this plugin |
 | [Litefin](https://github.com/MoazSalem/litefin) (Samsung and LG TVs, Android TV, Fire TV, desktop) | Merged, coming in the next release after 2.12.0 | [#739](https://github.com/MoazSalem/litefin/pull/739), merged |
+| [Swiftfin](https://github.com/jellyfin/Swiftfin) (iPhone, iPad, Apple TV) | In development | Not yet |
+| [Wholphin](https://github.com/damontecres/Wholphin) (Android TV) | In development | Not yet |
 
 Every app needs the plugin on your server. Apps that are not listed show nothing yet. To add X-Ray to one, see
 [Use it in your own app](#use-it-in-your-own-app).
