@@ -52,7 +52,7 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 - **Cast only**: nothing else, such as music or trivia, in v1.
 - Unmatched / low-confidence faces are **hidden** from viewers.
 - Per-item JSON exposed via a plugin API controller. Other apps build on it, so avoid breaking it. `docs/` is the public API guide (GitHub Pages); `docs/openapi.yaml` is written by hand and must be updated with the controllers.
-- **Apps:** the web overlay is part of the plugin. Support in Litefin (Samsung TV), Swiftfin (iPad, iPhone, Apple TV) and Wholphin (Android TV), the apps the maintainer uses, is developed in forks on their GitHub and offered by pull request. Keep the table under "Apps" in the README up to date with each one's status and pull request.
+- **Apps:** the web overlay is part of the plugin. Support in Litefin (Samsung TV), Swiftfin (iPad, iPhone, Apple TV), Wholphin (Android TV) and Streamyfin (phones, tablets, Apple TV, Android TV), the apps the maintainer uses, is developed in forks on their GitHub and offered by pull request. Keep the table under "Apps" in the README up to date with each one's status and pull request.
 - Do not add chapters or subtitle tracks for viewers, and never touch existing chapters or subtitles. A generated subtitle track is allowed **only as a development/debug aid**.
 - Other native clients (the official Android TV app, Infuse) get nothing in v1, which is accepted. Fladder was tried and dropped (pull request closed, December 2026).
 
