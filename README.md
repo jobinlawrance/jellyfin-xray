@@ -23,11 +23,12 @@ Developed largely with AI assistance (Claude), reviewed and tested by the mainta
 | Jellyfin in a web browser | Works | Part of this plugin |
 | [Litefin](https://github.com/MoazSalem/litefin) (Samsung and LG TVs, Android TV, Fire TV, desktop) | Merged, coming in the next release after 2.12.0 | [#739](https://github.com/MoazSalem/litefin/pull/739), merged |
 | [Swiftfin](https://github.com/jellyfin/Swiftfin) (iPhone, iPad, Apple TV) | Not planned: Swiftfin [does not support third-party plugins](https://github.com/jellyfin/Swiftfin/issues/2550#issuecomment-8005696535) | None |
-| [Wholphin](https://github.com/damontecres/Wholphin) (Android TV) | In development | Not yet |
+| [Wholphin](https://github.com/damontecres/Wholphin) (Android TV) | Built; asking the maintainer first | None yet |
 | [Streamyfin](https://github.com/streamyfin/streamyfin) (iPhone, iPad, Apple TV, Android, Android TV) | In review | [#2795](https://github.com/streamyfin/streamyfin/pull/2795) |
 
-Every app needs the plugin on your server. Apps that are not listed show nothing yet. To add X-Ray to one, see
-[Use it in your own app](#use-it-in-your-own-app).
+Every app needs the plugin on your server. Apps that are not listed show nothing yet. [APPS.md](APPS.md) has
+screenshots of each app, and links to the forks with the changes, for apps that haven't taken them (yet). To add
+X-Ray to another app, see [Use it in your own app](#use-it-in-your-own-app).
 
 ## Install the plugin
 
