@@ -35,6 +35,9 @@ desktop and the web.
 **Status:** merged on 21 December 2026 in [#739](https://github.com/MoazSalem/litefin/pull/739). It's in Litefin's
 `development` branch and should ship in the next release after 2.12.0. Once it does, the official app is all you need.
 
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/4c4b9c06-2043-48ba-ae62-383bb051e83b" />
+
+
 **How it looks:**
 - A list of the people in the scene at the top right of the player.
 - An X-Ray button in the player's controls turns it on and off.
@@ -77,7 +80,30 @@ bun run prebuild:tv && bun run android:tv
 
 Stop the bundler before switching between phone and TV builds.
 
-<!-- Screenshots: iPhone, iPad, Apple TV, Android phone, Google TV -->
+### Screenshot
+
+#### Google TV 
+
+<img width="3840" height="2160" alt="Screenshot_1798057727" src="https://github.com/user-attachments/assets/76ae6146-bec1-4262-9956-905205cf42f1" />
+
+#### Android
+
+| <img width="2424" height="1080" alt="Screenshot_1798056965" src="https://github.com/user-attachments/assets/0af3e2f4-016d-438d-a6f8-2c5fb050d9f7" /> | <img width="1080" height="2424" alt="Screenshot_1798056906" src="https://github.com/user-attachments/assets/644fba79-be4e-41b1-9f74-85901997c1a1" /> | 
+| --- | --- | 
+
+#### iPhone
+
+| <img width="2622" height="1206" alt="Screenshot iPhone 17 23-12-2026 at 8 39 25 PM" src="https://github.com/user-attachments/assets/66c84aef-99bc-408e-a27c-0b09a89603b5" /> | <img width="1206" height="2622" alt="Screenshot iPhone 17 23-12-2026 at 8 38 33 PM" src="https://github.com/user-attachments/assets/3f6bbb88-a6cd-41cc-8491-60a0989d1463" /> |
+| --- | --- | 
+
+#### tvOS
+
+<img width="3840" height="2160" alt="Screenshot Apple TV 4K (4th generation) 23-12-2026 at 7 42 29 PM" src="https://github.com/user-attachments/assets/3ff6bdc3-c138-4f5f-a6d5-b93198377c67" />
+
+#### iPad
+
+<img width="2351" height="1762" alt="IMG_0527_optimized_8500" src="https://github.com/user-attachments/assets/39b1aa79-b8a4-4475-a41f-f4a8e7f1f5f1" />
+
 
 ## Wholphin
 
@@ -127,7 +153,21 @@ To build it you need a Mac with Xcode 27.1:
 4. To install on your own device, choose your Apple ID as the Team under the target's Signing & Capabilities. With a
    free Apple ID the app runs for 7 days before it needs reinstalling.
 
-<!-- Screenshots: iPad, iPhone, Apple TV -->
+### Screenshots
+
+#### tvOS
+
+| <img width="3840" height="2160" alt="Screenshot Apple TV 4K (4th generation) 22-12-2026 at 7 23 00 PM" src="https://github.com/user-attachments/assets/81aea533-0239-4597-a4e8-0886004df9a8" /> | <img width="3840" height="2160" alt="Screenshot Apple TV 4K (4th generation) 22-12-2026 at 7 24 08 PM" src="https://github.com/user-attachments/assets/49081941-53ae-4f90-83d1-59acb020908b" /> |
+| --- | --- | 
+
+#### iphone (simulator)
+
+| <img width="2622" height="1206" alt="Screenshot iPhone 17 23-12-2026 at 4 12 47 PM" src="https://github.com/user-attachments/assets/d118da36-869e-4bf1-af93-a4f42350b420" /> | <img width="1206" height="2622" alt="Screenshot iPhone 17 23-12-2026 at 4 12 21 PM" src="https://github.com/user-attachments/assets/a77811c0-d35d-4bdf-b95d-351ded4627d7" /> | 
+| --- | --- | 
+
+#### iPad
+
+<img width="1366" height="1024" alt="IMG_0523" src="https://github.com/user-attachments/assets/7253384a-69af-4346-8930-e9dde45940c8" /> 
 
 ## Adding X-Ray to another app
 
