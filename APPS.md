@@ -132,6 +132,8 @@ any device. It's a debug build, so it installs alongside the official app rather
 
 <!-- Screenshot: Google TV -->
 
+<img width="3840" height="2160" alt="Screenshot_1798105234" src="https://github.com/user-attachments/assets/a2f11577-b195-430f-8630-312760a469b6" />
+
 ## Swiftfin
 
 [Swiftfin](https://github.com/jellyfin/Swiftfin) is Jellyfin's official app for iPhone, iPad and Apple TV.
