@@ -22,7 +22,7 @@ Developed largely with AI assistance (Claude), reviewed and tested by the mainta
 |---|---|---|
 | Jellyfin in a web browser | Works | Part of this plugin |
 | [Litefin](https://github.com/MoazSalem/litefin) (Samsung and LG TVs, Android TV, Fire TV, desktop) | Merged, coming in the next release after 2.12.0 | [#739](https://github.com/MoazSalem/litefin/pull/739), merged |
-| [Swiftfin](https://github.com/jellyfin/Swiftfin) (iPhone, iPad, Apple TV) | In development | Not yet |
+| [Swiftfin](https://github.com/jellyfin/Swiftfin) (iPhone, iPad, Apple TV) | Not planned: Swiftfin [does not support third-party plugins](https://github.com/jellyfin/Swiftfin/issues/2550#issuecomment-8005696535) | None |
 | [Wholphin](https://github.com/damontecres/Wholphin) (Android TV) | In development | Not yet |
 | [Streamyfin](https://github.com/streamyfin/streamyfin) (iPhone, iPad, Apple TV, Android, Android TV) | In review | [#2795](https://github.com/streamyfin/streamyfin/pull/2795) |
 
