@@ -1,0 +1,72 @@
+# Builds ONNX Runtime for Windows from Microsoft's source, without telemetry, and publishes it as a pre-release that
+# package.sh downloads. Microsoft's own Windows library reports usage through Windows' event tracing as it starts,
+# before any setting can stop it, and the plugin must never send telemetry. A build from source has none: --no_telemetry
+# leaves out the reporter that sends over HTTPS, and only Microsoft's private build files name the event group that
+# Windows forwards to Microsoft. Run it by hand whenever Microsoft.ML.OnnxRuntime is upgraded in XRay.Core.csproj.
+name: ONNX Runtime for Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: ONNX Runtime version, the same as Microsoft.ML.OnnxRuntime in XRay.Core.csproj
+        required: true
+        default: "1.32.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 360
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/onnxruntime
+          ref: v${{ inputs.version }}
+          path: ort
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Install the build's Python modules
+        run: python -m pip install -r ort/tools/ci_build/github/windows/python/requirements.txt
+      - name: Build
+        shell: pwsh
+        working-directory: ort
+        run: |
+          python tools\ci_build\build.py --build_dir build --config Release --build_shared_lib --parallel --skip_tests `
+            --no_telemetry --cmake_generator "Visual Studio 17 2022"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check
+        shell: bash
+        run: |
+          set -eu
+          out=ort/build/Release/Release
+          ls -la "$out"/*.dll
+          # Microsoft's official builds put the group Windows forwards to Microsoft in this file. It must not exist.
+          test ! -e ort/include/onnxruntime/core/platform/windows/TraceLoggingConfigPrivate.h
+          # The HTTPS reporter (1DS) and its address must be absent.
+          if grep -a -q -i "events.data.microsoft.com" "$out/onnxruntime.dll"; then echo "1DS telemetry found"; exit 1; fi
+          grep -a -q "$VERSION" "$out/onnxruntime.dll"
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          out=ort/build/Release/Release
+          mkdir files
+          cp "$out/onnxruntime.dll" "$out/onnxruntime_providers_shared.dll" files/
+          (cd files && sha256sum *.dll > SHA256SUMS && cat SHA256SUMS)
+          cat > notes.md <<NOTES
+          ONNX Runtime $VERSION for 64-bit Windows, built from [Microsoft's source](https://github.com/microsoft/onnxruntime/tree/v$VERSION)
+          with \`--no_telemetry\` by [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID), for the
+          X-Ray plugin's Windows support. Not a plugin release.
+          NOTES
+          # A pre-release that is never "latest": Jellyfin reads the plugin manifest from the latest release.
+          gh release create "onnxruntime-win-x64-$VERSION" files/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "ONNX Runtime $VERSION for Windows, without telemetry" --notes-file notes.md
