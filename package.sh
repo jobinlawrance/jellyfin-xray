@@ -9,6 +9,8 @@ base=$(sed -n 's:.*<BaseVersion>\(.*\)</BaseVersion>.*:\1:p' Directory.Build.pro
 address=${1:-https://github.com/jobinlawrance/jellyfin-xray/releases/download/v$base}
 previous=${2:-}
 dotnet build src/Jellyfin.Plugin.XRay -c Release
+# Again for Windows, only to collect ONNX Runtime's Windows libraries: the .NET code is the same on both.
+dotnet build src/Jellyfin.Plugin.XRay -c Release -p:RuntimeIdentifier=win-x64
 dotnet publish src/XRay.GpuWorker -c Release
 rm -rf dist
 mkdir dist
@@ -21,6 +23,11 @@ package() { # <.NET version> <plugin version> <Jellyfin series> <oldest Jellyfin
     for file in Jellyfin.Plugin.XRay.dll XRay.Core.dll Microsoft.ML.OnnxRuntime.dll System.Numerics.Tensors.dll \
         libonnxruntime.so libonnxruntime_providers_shared.so; do
         cp "src/Jellyfin.Plugin.XRay/bin/Release/$1/linux-x64/$file" "$out/"
+    done
+    # Each system loads its own library by name (libonnxruntime.so on Linux, onnxruntime.dll on Windows) from the
+    # plugin's folder, so one zip serves both. xray-gpu, the Intel GPU helper, is Linux only and unused on Windows.
+    for file in onnxruntime.dll onnxruntime_providers_shared.dll; do
+        cp "src/Jellyfin.Plugin.XRay/bin/Release/$1/win-x64/$file" "$out/"
     done
     cp src/XRay.GpuWorker/bin/Release/net10.0/linux-x64/publish/xray-gpu "$out/"
     cp logo.png "$out/"

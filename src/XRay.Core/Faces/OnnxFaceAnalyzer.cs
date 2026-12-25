@@ -14,11 +14,16 @@ public sealed class OnnxFaceAnalyzer : IFaceAnalyzer
 
     static OnnxFaceAnalyzer()
     {
-        // ONNX Runtime reports usage to Microsoft unless told not to before it loads. .NET's own method for setting
-        // variables is not seen by native libraries.
+        // ONNX Runtime reports usage to Microsoft unless told not to before it loads. On Linux .NET's own method for
+        // setting variables is not seen by native libraries; on Windows it is. Windows builds up to 1.32 report through
+        // Windows' event tracing instead and ignore the variable (see DisableTelemetryEvents below); later ones read it.
         if (OperatingSystem.IsLinux())
         {
             _ = SetVariable("ORT_DISABLE_TELEMETRY", "1", 1);
+        }
+        else
+        {
+            Environment.SetEnvironmentVariable("ORT_DISABLE_TELEMETRY", "1");
         }
 
         OrtEnv.Instance().DisableTelemetryEvents();
