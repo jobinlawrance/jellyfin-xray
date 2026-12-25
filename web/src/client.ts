@@ -6,6 +6,21 @@ import { FIX_STYLE, closeFix, openFix } from './fix';
 const REFRESH_MS = 250;
 const VERSION_RETRY_MS = 1000;
 const VERSION_TRIES = 15;
+// Jellyfin Enhanced's pause screen (https://github.com/n00bcodr/Jellyfin-Enhanced) covers the player after a few idle
+// seconds of pause and marks <html> with pause-screen-active meanwhile. Its title, details and plot fill the left, so the
+// panel takes the place of its disc art on the right, in its type, and the disc steps aside while the panel shows. Phones
+// held upright have no room beside its centred text, so there the panel waits until its screen is closed.
+const JELLYFIN_ENHANCED_STYLE = `
+.pause-screen-active .xray{left:auto;right:var(--pause-screen-disc-right,5vw);top:50vh;transform:translateY(-50%);
+ width:var(--pause-screen-disc-w,26vw);max-height:70vh;font-size:var(--pause-screen-text-size,1.2rem);text-shadow:none}
+.pause-screen-active .xray h2{font-size:.8em;letter-spacing:.12em;text-transform:uppercase;opacity:.7;margin-bottom:1em}
+.pause-screen-active .xray li{background:none;padding:0;margin-bottom:1em;gap:1em}
+.pause-screen-active .xray img,.pause-screen-active .xray .xray-blank{width:3.2em;height:3.2em;border-radius:50%}
+.pause-screen-active .xray span{font-size:.8em}
+.pause-screen-active .xray button{background:rgba(0,0,0,.1);border-color:rgba(255,255,255,.2);border-radius:999px;font-size:.75em}
+.pause-screen-active:has(.xray.xray-visible) #pause-screen-disc{display:none}
+@media (max-height:500px) and (orientation:landscape){.pause-screen-active .xray{font-size:.85rem}}
+@media (max-width:768px) and (orientation:portrait){.pause-screen-active .xray{display:none}}`;
 const STYLE = `
 .xray{position:fixed;z-index:1100;top:5.5em;left:2em;width:min(21em,40vw);max-height:calc(100vh - 15em);overflow-y:auto;
  color:#fff;opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s;text-shadow:0 1px 3px #000;scrollbar-width:thin}
@@ -18,7 +33,8 @@ const STYLE = `
 .xray strong{font-weight:600}
 .xray span{opacity:.75;font-size:.9em}
 .xray button{font:inherit;font-size:.9em;color:#fff;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.4);border-radius:.4em;padding:.45em .9em;cursor:pointer}
-@media (max-width:40em){.xray{left:.8em;font-size:.85em;width:60vw}}`;
+@media (max-width:40em){.xray{left:.8em;font-size:.85em;width:60vw}}
+${JELLYFIN_ENHANCED_STYLE}`;
 
 let panel: HTMLElement | undefined;
 /** What is being played. The same title with another address may be another version of it. */
