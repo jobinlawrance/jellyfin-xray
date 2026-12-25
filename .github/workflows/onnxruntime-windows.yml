@@ -1,6 +1,5 @@
-# Builds ONNX Runtime for Windows from Microsoft's source, without telemetry, and publishes it as a pre-release that
-# package.sh downloads. Microsoft's own Windows library reports usage through Windows' event tracing as it starts,
-# before any setting can stop it, and the plugin must never send telemetry. A build from source has none: --no_telemetry
+# Builds ONNX Runtime for Windows from Microsoft's source, without telemetry, and keeps it as an artifact of the run.
+# Microsoft's own Windows library reports usage through Windows' event tracing as it starts, before any setting can stop it, and the plugin must never send telemetry. A build from source has none: --no_telemetry
 # leaves out the reporter that sends over HTTPS, and only Microsoft's private build files name the event group that
 # Windows forwards to Microsoft. Run it by hand whenever Microsoft.ML.OnnxRuntime is upgraded in XRay.Core.csproj.
 name: ONNX Runtime for Windows
@@ -14,7 +13,7 @@ on:
         default: "1.32.0"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -57,21 +56,17 @@ jobs:
           # The HTTPS reporter (1DS) and its address must be absent.
           if grep -a -q -i "events.data.microsoft.com" "$out/onnxruntime.dll"; then echo "1DS telemetry found"; exit 1; fi
           grep -a -q "$VERSION" "$out/onnxruntime.dll"
-      - name: Publish
+      - name: Collect
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           out=ort/build/Release/Release
           mkdir files
           cp "$out/onnxruntime.dll" "$out/onnxruntime_providers_shared.dll" files/
           (cd files && sha256sum *.dll > SHA256SUMS && cat SHA256SUMS)
-          cat > notes.md <<NOTES
-          ONNX Runtime $VERSION for 64-bit Windows, built from [Microsoft's source](https://github.com/microsoft/onnxruntime/tree/v$VERSION)
-          with \`--no_telemetry\` by [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID), for the
-          X-Ray plugin's Windows support. Not a plugin release.
-          NOTES
-          # A pre-release that is never "latest": Jellyfin reads the plugin manifest from the latest release.
-          gh release create "onnxruntime-win-x64-$VERSION" files/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --prerelease --latest=false --title "ONNX Runtime $VERSION for Windows, without telemetry" --notes-file notes.md
+      # Kept as an artifact of this run for now, not a release.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: onnxruntime-win-x64-${{ inputs.version }}
+          path: files/
+          retention-days: 90
