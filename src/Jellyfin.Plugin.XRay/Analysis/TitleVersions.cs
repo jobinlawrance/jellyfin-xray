@@ -1,4 +1,8 @@
 using System.Globalization;
+#if !NET10_0_OR_GREATER
+using System.Reflection;
+using System.Runtime.CompilerServices;
+#endif
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
@@ -21,7 +25,7 @@ public static class TitleVersions
 #if NET10_0_OR_GREATER
         var linked = local.PrimaryVersionId ?? Guid.Empty;
 #else
-        var linked = Guid.TryParse(local.PrimaryVersionId, out var id) ? id : Guid.Empty;
+        var linked = PrimaryVersionOf(local);
 #endif
         return Find(libraryManager, linked) ?? local;
     }
@@ -89,8 +93,31 @@ public static class TitleVersions
 
     private static IEnumerable<Guid> LocalIds(ILibraryManager libraryManager, Video item) => libraryManager.GetLocalAlternateVersionIds(item);
 #else
-    private static IEnumerable<Video> LinkedTo(ILibraryManager libraryManager, Video item) => item.GetLinkedAlternateVersions();
+    // Jellyfin 12.0 to 12.3 install this build too: the one for Jellyfin 12 needs 12.4. Jellyfin 12 keeps PrimaryVersionId
+    // as a Guid? rather than text and moved the lists of versions from Video to ILibraryManager, so this build looks them
+    // up when it runs instead of calling them directly, which would fail with MissingMethodException there.
+    private static readonly PropertyInfo? _primaryVersionId = typeof(Video).GetProperty(nameof(Video.PrimaryVersionId));
+    private static readonly MethodInfo? _linkedTo = typeof(ILibraryManager).GetMethod("GetLinkedAlternateVersions", [typeof(Video)]);
+    private static readonly MethodInfo? _localIds = typeof(ILibraryManager).GetMethod("GetLocalAlternateVersionIds", [typeof(Video)]);
 
-    private static IEnumerable<Guid> LocalIds(ILibraryManager libraryManager, Video item) => item.GetLocalAlternateVersionIds();
+    private static Guid PrimaryVersionOf(Video item) => _primaryVersionId?.GetValue(item) switch
+    {
+        Guid id => id,
+        string text when Guid.TryParse(text, out var id) => id,
+        _ => Guid.Empty,
+    };
+
+    private static IEnumerable<Video> LinkedTo(ILibraryManager libraryManager, Video item) =>
+        _linkedTo is null ? LinkedToOnVideo(item) : (IEnumerable<Video>)_linkedTo.Invoke(libraryManager, [item])!;
+
+    private static IEnumerable<Guid> LocalIds(ILibraryManager libraryManager, Video item) =>
+        _localIds is null ? LocalIdsOnVideo(item) : (IEnumerable<Guid>)_localIds.Invoke(libraryManager, [item])!;
+
+    // Kept apart, so that these Jellyfin 10.11 calls are compiled only when they are made.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static IEnumerable<Video> LinkedToOnVideo(Video item) => item.GetLinkedAlternateVersions();
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static IEnumerable<Guid> LocalIdsOnVideo(Video item) => item.GetLocalAlternateVersionIds();
 #endif
 }
