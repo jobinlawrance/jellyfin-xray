@@ -38,8 +38,13 @@ jobs:
         shell: pwsh
         working-directory: ort
         run: |
+          # Whichever Visual Studio the runner image has: 2022 is 17, 2026 is 18.
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property catalog_productLineVersion
+          $generator = @{ "2022" = "Visual Studio 17 2022"; "2026" = "Visual Studio 18 2026" }[$vs]
+          if (-not $generator) { throw "No supported Visual Studio found (vswhere says '$vs')" }
+          Write-Host "Building with $generator"
           python tools\ci_build\build.py --build_dir build --config Release --build_shared_lib --parallel --skip_tests `
-            --no_telemetry --cmake_generator "Visual Studio 17 2022"
+            --no_telemetry --cmake_generator $generator
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check
         shell: bash
