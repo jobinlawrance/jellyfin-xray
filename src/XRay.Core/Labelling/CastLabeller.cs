@@ -25,7 +25,8 @@ public sealed class CastLabeller
 
     /// <summary>
     /// Similarity at which two clusters seen in one frame may still be one person: an actor playing twins, or a mirror.
-    /// Far above what lookalikes reach, as sharing a frame nearly always means two people.
+    /// High, as sharing a frame nearly always means two people. In one film with twins, the actor's two main clusters
+    /// reached 0.97, and faces that may be of different people up to 0.77.
     /// </summary>
     public double MinDoubleSimilarity { get; init; } = 0.85;
 
@@ -80,8 +81,7 @@ public sealed class CastLabeller
         foreach (var c in Enumerable.Range(0, clusters.Count).Where(c => labels[c] is null))
         {
             var p = Enumerable.Range(0, cast.Count).MaxBy(p => similarity[c, p]);
-            var isSomeoneElse = Enumerable.Range(0, clusters.Count)
-                .Any(other => labels[other]?.CastIndex == cast[p].CastIndex && AreDifferentPeople(clusters[other], clusters[c]));
+            var isSomeoneElse = IsSomeoneElse(clusters[c], clusters.Where((_, other) => labels[other]?.CastIndex == cast[p].CastIndex));
             if (similarity[c, p] >= MinExtraSimilarity && !isSomeoneElse)
             {
                 labels[c] = CreateLabel(c, p);
@@ -136,7 +136,7 @@ public sealed class CastLabeller
                 .DefaultIfEmpty(0)
                 .Max();
             var margin = best.Similarity - Math.Max(0, rival);
-            var isSomeoneElse = candidates.Any(o => named[o.Index]!.Value.CastIndex == person && AreDifferentPeople(clusters[o.Index], clusters[c]));
+            var isSomeoneElse = IsSomeoneElse(clusters[c], clusters.Where((_, other) => named[other]?.CastIndex == person));
             if (best.Similarity >= MinAdoptionSimilarity && margin >= MinAdoptionMargin && !isSomeoneElse)
             {
                 // No surer than the name it is borrowing.
@@ -146,8 +146,16 @@ public sealed class CastLabeller
         }
     }
 
-    private bool AreDifferentPeople(FaceCluster left, FaceCluster right)
-        => VectorMath.Dot(left.Embedding, right.Embedding) < MinDoubleSimilarity && left.SharesFrameWith(right);
+    /// <summary>
+    /// Whether a cluster is on screen together with somebody, and like none of their clusters. One is enough: small
+    /// clusters of blurred or turned-away faces are unlike even their own person.
+    /// </summary>
+    private bool IsSomeoneElse(FaceCluster cluster, IEnumerable<FaceCluster> person)
+    {
+        var known = person.ToList();
+        return known.Exists(cluster.SharesFrameWith)
+            && !known.Exists(k => VectorMath.Dot(k.Embedding, cluster.Embedding) >= MinDoubleSimilarity);
+    }
 
     /// <summary>High only when the match is both strong and clearly ahead of the next person.</summary>
     internal static double Confidence(double similarity, double margin)
