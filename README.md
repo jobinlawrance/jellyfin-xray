@@ -142,7 +142,8 @@ Needs the .NET 9 and .NET 10 SDKs and ffmpeg 7 or newer.
 6. An episode's intro and recap are left out where Jellyfin knows them, for example from the Intro Skipper plugin. It
    does not matter whether they are found before or after the analysis.
 7. Groups are matched to this title's cast only. Side profiles that match no portrait can borrow a name from a group
-   they clearly resemble. Anyone else stays unidentified.
+   they clearly resemble. Two groups seen in one frame get the same name only if they look nearly identical, as when
+   one actor plays twins. Anyone else stays unidentified.
 
 ## Development
 

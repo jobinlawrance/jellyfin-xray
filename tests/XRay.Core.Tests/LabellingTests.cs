@@ -66,6 +66,43 @@ public class LabellingTests
     }
 
     [Fact]
+    public void Labeller_NamesBothTwinsPlayedByOnePerson()
+    {
+        // Two groups of clear pictures of one person are nearly identical, even though they share frames.
+        var random = new Random(12);
+        var people = new[] { TestData.Identity(random), TestData.Identity(random) };
+        var portraits = people.Select(p => TestData.View(p, random, 1.5f));
+        var clusters = new List<FaceCluster>
+        {
+            Cluster(TestData.View(people[0], random, 0.2f), 0, 1, 2, 3),
+            Cluster(TestData.View(people[0], random, 0.2f), 2, 3, 4),
+            Cluster(TestData.View(people[1], random, 0.2f), 3, 4)
+        };
+
+        var labels = new CastLabeller().Label(clusters, Cast(portraits));
+
+        Assert.Equal([0, 0, 1], labels.Select(l => l?.CastIndex));
+    }
+
+    [Fact]
+    public void Labeller_ComparesATwinWithEveryoneItSharesAFrameWith()
+    {
+        // The third is like the first, but shares a frame with a fragment of the same person that it is unlike.
+        var random = new Random(13);
+        var person = TestData.Identity(random);
+        var clusters = new List<FaceCluster>
+        {
+            Cluster(person, 0, 1, 2, 3),
+            Cluster(TestData.View(person, random, 1), 5, 6, 7),
+            Cluster(TestData.View(person, random, 0.2f), 3, 7)
+        };
+
+        var labels = new CastLabeller().Label(clusters, Cast([person]));
+
+        Assert.Equal([0, 0, null], labels.Select(l => l?.CastIndex));
+    }
+
+    [Fact]
     public void Labeller_AdoptsProfilesThatResembleANamedPerson_ButNotAStrangers()
     {
         // The portrait matches only the frontal view; the profile matches only the frontal view.

@@ -23,6 +23,12 @@ public sealed class CastLabeller
     /// <summary>How much closer that named cluster must be than anyone else in the film.</summary>
     public double MinAdoptionMargin { get; init; } = 0.1;
 
+    /// <summary>
+    /// Similarity at which two clusters seen in one frame may still be one person: an actor playing twins, or a mirror.
+    /// Far above what lookalikes reach, as sharing a frame nearly always means two people.
+    /// </summary>
+    public double MinDoubleSimilarity { get; init; } = 0.85;
+
     /// <summary>A cluster may lose its best match to another cluster only for someone this close behind.</summary>
     public double MaxCompromise { get; init; } = 0.08;
 
@@ -70,13 +76,13 @@ public sealed class CastLabeller
         }
 
         // One person often splits into several clusters (a disguise, a flashback), so the leftovers may join
-        // someone already named, as long as the two are never on screen together.
+        // someone already named, unless the two are on screen together and look different.
         foreach (var c in Enumerable.Range(0, clusters.Count).Where(c => labels[c] is null))
         {
             var p = Enumerable.Range(0, cast.Count).MaxBy(p => similarity[c, p]);
-            var sharesFrame = Enumerable.Range(0, clusters.Count)
-                .Any(other => labels[other]?.CastIndex == cast[p].CastIndex && clusters[other].SharesFrameWith(clusters[c]));
-            if (similarity[c, p] >= MinExtraSimilarity && !sharesFrame)
+            var isSomeoneElse = Enumerable.Range(0, clusters.Count)
+                .Any(other => labels[other]?.CastIndex == cast[p].CastIndex && AreDifferentPeople(clusters[other], clusters[c]));
+            if (similarity[c, p] >= MinExtraSimilarity && !isSomeoneElse)
             {
                 labels[c] = CreateLabel(c, p);
             }
@@ -130,8 +136,8 @@ public sealed class CastLabeller
                 .DefaultIfEmpty(0)
                 .Max();
             var margin = best.Similarity - Math.Max(0, rival);
-            var sharesFrame = candidates.Any(o => named[o.Index]!.Value.CastIndex == person && clusters[o.Index].SharesFrameWith(clusters[c]));
-            if (best.Similarity >= MinAdoptionSimilarity && margin >= MinAdoptionMargin && !sharesFrame)
+            var isSomeoneElse = candidates.Any(o => named[o.Index]!.Value.CastIndex == person && AreDifferentPeople(clusters[o.Index], clusters[c]));
+            if (best.Similarity >= MinAdoptionSimilarity && margin >= MinAdoptionMargin && !isSomeoneElse)
             {
                 // No surer than the name it is borrowing.
                 var confidence = Math.Min(Confidence(best.Similarity, margin), named[best.Index]!.Value.Confidence);
@@ -139,6 +145,9 @@ public sealed class CastLabeller
             }
         }
     }
+
+    private bool AreDifferentPeople(FaceCluster left, FaceCluster right)
+        => VectorMath.Dot(left.Embedding, right.Embedding) < MinDoubleSimilarity && left.SharesFrameWith(right);
 
     /// <summary>High only when the match is both strong and clearly ahead of the next person.</summary>
     internal static double Confidence(double similarity, double margin)
