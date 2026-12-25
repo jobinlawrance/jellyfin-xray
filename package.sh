@@ -9,8 +9,19 @@ base=$(sed -n 's:.*<BaseVersion>\(.*\)</BaseVersion>.*:\1:p' Directory.Build.pro
 address=${1:-https://github.com/jobinlawrance/jellyfin-xray/releases/download/v$base}
 previous=${2:-}
 dotnet build src/Jellyfin.Plugin.XRay -c Release
-# Again for Windows, only to collect ONNX Runtime's Windows libraries: the .NET code is the same on both.
-dotnet build src/Jellyfin.Plugin.XRay -c Release -p:RuntimeIdentifier=win-x64
+# ONNX Runtime for Windows comes from our own build without telemetry (.github/workflows/onnxruntime-windows.yml), not
+# from Microsoft's package, and must match the checksums kept in onnxruntime-windows.sha256.
+ort=$(sed -n 's:.*Include="Microsoft.ML.OnnxRuntime" Version="\([^"]*\)".*:\1:p' src/XRay.Core/XRay.Core.csproj)
+windows="obj/onnxruntime-win-x64-$ort"
+if ! (cd "$windows" 2>/dev/null && sha256sum --quiet -c ../../onnxruntime-windows.sha256); then
+    rm -rf "$windows"
+    mkdir -p "$windows"
+    for file in onnxruntime.dll onnxruntime_providers_shared.dll; do
+        curl -fsSL --retry 3 -o "$windows/$file" \
+            "https://github.com/jobinlawrance/jellyfin-xray/releases/download/onnxruntime-win-x64-$ort/$file"
+    done
+    (cd "$windows" && sha256sum -c ../../onnxruntime-windows.sha256)
+fi
 dotnet publish src/XRay.GpuWorker -c Release
 rm -rf dist
 mkdir dist
@@ -26,9 +37,7 @@ package() { # <.NET version> <plugin version> <Jellyfin series> <oldest Jellyfin
     done
     # Each system loads its own library by name (libonnxruntime.so on Linux, onnxruntime.dll on Windows) from the
     # plugin's folder, so one zip serves both. xray-gpu, the Intel GPU helper, is Linux only and unused on Windows.
-    for file in onnxruntime.dll onnxruntime_providers_shared.dll; do
-        cp "src/Jellyfin.Plugin.XRay/bin/Release/$1/win-x64/$file" "$out/"
-    done
+    cp "$windows/onnxruntime.dll" "$windows/onnxruntime_providers_shared.dll" "$out/"
     cp src/XRay.GpuWorker/bin/Release/net10.0/linux-x64/publish/xray-gpu "$out/"
     cp logo.png "$out/"
     python3 - "$out" "$2" "$4" "$address" "$3" <<'PY'
