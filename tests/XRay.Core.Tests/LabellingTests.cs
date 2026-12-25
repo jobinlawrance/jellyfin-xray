@@ -85,21 +85,18 @@ public class LabellingTests
     }
 
     [Fact]
-    public void Labeller_NamesATwinDespiteAnUnclearFragment()
+    public void Labeller_NamesATwinAndAnUnclearFragmentSeenTogether()
     {
-        // The third is like the first, but shares a frame with a small group of the same person that it is unlike.
+        // The fragment is of the same person but unlike both twins, and shares a frame with the second. Whichever
+        // comes first, it must not cost the other its name.
         var random = new Random(13);
         var person = TestData.Identity(random);
-        var clusters = new List<FaceCluster>
-        {
-            Cluster(person, 0, 1, 2, 3),
-            Cluster(TestData.View(person, random, 1.5f), 7),
-            Cluster(TestData.View(person, random, 0.2f), 3, 7)
-        };
+        var main = Cluster(person, 0, 1, 2, 3);
+        var twin = Cluster(TestData.View(person, random, 0.2f), 3, 7);
+        var fragment = Cluster(TestData.View(person, random, 1.5f), 7);
 
-        var labels = new CastLabeller().Label(clusters, Cast([person]));
-
-        Assert.Equal([0, 0, 0], labels.Select(l => l?.CastIndex));
+        Assert.Equal([0, 0, 0], new CastLabeller().Label([main, twin, fragment], Cast([person])).Select(l => l?.CastIndex));
+        Assert.Equal([0, 0, 0], new CastLabeller().Label([main, fragment, twin], Cast([person])).Select(l => l?.CastIndex));
     }
 
     [Fact]

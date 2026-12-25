@@ -77,18 +77,20 @@ public sealed class CastLabeller
         }
 
         // One person often splits into several clusters (a disguise, a flashback), so the leftovers may join
-        // someone already named, unless the two are on screen together and look different.
+        // someone already named, as long as the two are never on screen together.
         foreach (var c in Enumerable.Range(0, clusters.Count).Where(c => labels[c] is null))
         {
             var p = Enumerable.Range(0, cast.Count).MaxBy(p => similarity[c, p]);
-            var isSomeoneElse = IsSomeoneElse(clusters[c], clusters.Where((_, other) => labels[other]?.CastIndex == cast[p].CastIndex));
-            if (similarity[c, p] >= MinExtraSimilarity && !isSomeoneElse)
+            var sharesFrame = Enumerable.Range(0, clusters.Count)
+                .Any(other => labels[other]?.CastIndex == cast[p].CastIndex && clusters[other].SharesFrameWith(clusters[c]));
+            if (similarity[c, p] >= MinExtraSimilarity && !sharesFrame)
             {
                 labels[c] = CreateLabel(c, p);
             }
         }
 
         AdoptByFilmLikeness(clusters, labels);
+        NameDoubles(clusters, cast, similarity, labels, CreateLabel);
         return labels;
 
         ClusterLabel CreateLabel(int c, int p)
@@ -136,8 +138,8 @@ public sealed class CastLabeller
                 .DefaultIfEmpty(0)
                 .Max();
             var margin = best.Similarity - Math.Max(0, rival);
-            var isSomeoneElse = IsSomeoneElse(clusters[c], clusters.Where((_, other) => named[other]?.CastIndex == person));
-            if (best.Similarity >= MinAdoptionSimilarity && margin >= MinAdoptionMargin && !isSomeoneElse)
+            var sharesFrame = candidates.Any(o => named[o.Index]!.Value.CastIndex == person && clusters[o.Index].SharesFrameWith(clusters[c]));
+            if (best.Similarity >= MinAdoptionSimilarity && margin >= MinAdoptionMargin && !sharesFrame)
             {
                 // No surer than the name it is borrowing.
                 var confidence = Math.Min(Confidence(best.Similarity, margin), named[best.Index]!.Value.Confidence);
@@ -147,14 +149,27 @@ public sealed class CastLabeller
     }
 
     /// <summary>
-    /// Whether a cluster is on screen together with somebody, and like none of their clusters. One is enough: small
-    /// clusters of blurred or turned-away faces are unlike even their own person.
+    /// Names clusters seen together with somebody already named whom they nearly equal. Comes last, so that a double
+    /// cannot take a name away from a small, unclear cluster of the same person in the same frame.
     /// </summary>
-    private bool IsSomeoneElse(FaceCluster cluster, IEnumerable<FaceCluster> person)
+    private void NameDoubles(
+        IReadOnlyList<FaceCluster> clusters,
+        IReadOnlyList<CastReference> cast,
+        double[,] similarity,
+        ClusterLabel?[] labels,
+        Func<int, int, ClusterLabel> createLabel)
     {
-        var known = person.ToList();
-        return known.Exists(cluster.SharesFrameWith)
-            && !known.Exists(k => VectorMath.Dot(k.Embedding, cluster.Embedding) >= MinDoubleSimilarity);
+        var named = (ClusterLabel?[])labels.Clone();
+        foreach (var c in Enumerable.Range(0, clusters.Count).Where(c => named[c] is null))
+        {
+            var p = Enumerable.Range(0, cast.Count).MaxBy(p => similarity[c, p]);
+            if (similarity[c, p] >= MinExtraSimilarity
+                && clusters.Where((_, other) => named[other]?.CastIndex == cast[p].CastIndex)
+                    .Any(other => VectorMath.Dot(other.Embedding, clusters[c].Embedding) >= MinDoubleSimilarity))
+            {
+                labels[c] = createLabel(c, p);
+            }
+        }
     }
 
     /// <summary>High only when the match is both strong and clearly ahead of the next person.</summary>
