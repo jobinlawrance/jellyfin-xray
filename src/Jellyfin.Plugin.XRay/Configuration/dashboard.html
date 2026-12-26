@@ -50,6 +50,10 @@
     #XRayPage .xray-poster{flex:none;width:2.4em;height:3.4em;border-radius:.3em;background:rgba(128,128,128,.3);object-fit:cover}
     #XRayPage form{max-width:none;margin:0}
     #XRayPage .xray-card .checkboxContainer{margin:.8em 0 0}
+    #XRayPage .xray-report{margin-top:2em}
+    #XRayPage .xray-report-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.6em 1.4em;margin-top:.8em}
+    #XRayPage .xray-report-actions button{margin:0}
+    #XRayPage .xray-report textarea{box-sizing:border-box;width:100%;margin-top:.4em;padding:.7em;border:1px solid var(--xray-line);border-radius:.4em;background:rgba(0,0,0,.2);color:inherit;font:.85em/1.4 monospace;resize:vertical}
     @media (max-width:40em){#XRayPage .xray-date{text-align:left}}
   </style>
   <div data-role="content">
@@ -139,6 +143,16 @@
           </div>
           <button is="emby-button" type="submit" class="raised button-submit block emby-button"><span>Save</span></button>
         </form>
+        <div class="xray-card xray-report">
+          <h2>Report a problem</h2>
+          <p>Copy a summary of this server's setup and X-Ray's recent errors, read it through, and paste it into a new issue on GitHub. Titles, names and file paths are left out. X-Ray itself never sends anything.</p>
+          <div class="xray-report-actions">
+            <button is="emby-button" type="button" id="XRayDiagnostics" class="raised emby-button"><span>Copy diagnostics</span></button>
+            <a href="https://github.com/jobinlawrance/jellyfin-xray/issues/new?template=bug_report.yml" target="_blank" rel="noopener">Open an issue on GitHub</a>
+          </div>
+          <p id="XRayCopied" class="xray-quiet" role="status"></p>
+          <textarea id="XRayReport" readonly rows="14" aria-label="Diagnostics" hidden></textarea>
+        </div>
       </div>
     </div>
   </div>
@@ -539,6 +553,29 @@
         (starting ? ApiClient.startScheduledTask(task.Id) : ApiClient.stopScheduledTask(task.Id))
           .catch(function () { Dashboard.alert(starting ? 'The analysis could not be started.' : 'The analysis could not be stopped.'); })
           .then(refresh);
+      });
+      find('XRayDiagnostics').addEventListener('click', function () {
+        var report = find('XRayReport');
+        var said = find('XRayCopied');
+        said.textContent = 'Gathering…';
+        ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('XRay/Diagnostics'), dataType: 'text' }).then(function (text) {
+          report.value = text;
+          report.hidden = false;
+          // Browsers only allow the clipboard on HTTPS or localhost, so the text is also shown to copy by hand.
+          var copied = navigator.clipboard && window.isSecureContext
+            ? navigator.clipboard.writeText(text).then(function () { return true; }, function () { return false; })
+            : Promise.resolve(false);
+          return copied.then(function (done) {
+            if (!done) {
+              report.focus();
+              report.select();
+              try { done = document.execCommand('copy'); } catch (e) { done = false; }
+            }
+            said.textContent = done
+              ? 'Copied. Check it below before you paste it.'
+              : 'Select the text below and copy it.';
+          });
+        }).catch(function () { said.textContent = 'The diagnostics could not be gathered.'; });
       });
       page.addEventListener('pagehide', function () { clearTimeout(timer); });
       page.addEventListener('pageshow', function () {

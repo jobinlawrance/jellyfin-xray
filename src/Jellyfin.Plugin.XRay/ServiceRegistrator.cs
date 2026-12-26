@@ -22,6 +22,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<LibraryOverview>();
         serviceCollection.AddSingleton<AnalysisQueue>();
         serviceCollection.AddSingleton<PlaybackThrottle>();
+        serviceCollection.AddSingleton<DiagnosticsReport>();
         serviceCollection.AddHostedService<OverlayInjector>();
     }
 }

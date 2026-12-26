@@ -1,0 +1,36 @@
+name: Something isn't working
+description: X-Ray fails, shows the wrong thing, or doesn't show up
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: The steps, if you know them. For example "pause a film in the web player".
+  - type: input
+    id: app
+    attributes:
+      label: Where you watch
+      description: Jellyfin's web player (which browser?), Litefin, Wholphin, Streamyfin, ...
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >
+        In Jellyfin's dashboard, open X-Ray, go to Settings, click "Copy diagnostics" at the bottom and paste it here.
+        It leaves out titles, names and file paths, but please read it through before you post it.
+      placeholder: "### X-Ray diagnostics"
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots, or log lines that mention XRay if the diagnostics don't show the problem.

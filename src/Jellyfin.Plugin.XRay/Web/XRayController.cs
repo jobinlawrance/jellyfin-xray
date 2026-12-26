@@ -31,7 +31,7 @@ public sealed record PlayingResponse(Guid Id, bool Known);
 
 [ApiController]
 [Route("XRay")]
-public class XRayController(ILibraryManager libraryManager, ISessionManager sessions, ResultStore store, SkipFinder skipFinder, AnalysisStatus status, LibraryOverview overview) : ControllerBase
+public class XRayController(ILibraryManager libraryManager, ISessionManager sessions, ResultStore store, SkipFinder skipFinder, AnalysisStatus status, LibraryOverview overview, DiagnosticsReport diagnostics) : ControllerBase
 {
     /// <summary>Lets other apps find out whether the plugin is installed, and what it can do.</summary>
     [HttpGet("Info")]
@@ -100,6 +100,17 @@ public class XRayController(ILibraryManager libraryManager, ISessionManager sess
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<TitleOverview>>> GetTitles(CancellationToken cancellationToken)
         => Ok(await overview.GetAsync(cancellationToken).ConfigureAwait(false));
+
+    /// <summary>
+    /// A report for bug reports, in Markdown: versions, system, settings, progress and X-Ray's recent warnings and errors,
+    /// with titles, names and paths hidden. Admins only.
+    /// </summary>
+    [HttpGet("Diagnostics")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [Produces("text/plain")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult> GetDiagnostics(CancellationToken cancellationToken)
+        => Content(await diagnostics.BuildAsync(cancellationToken).ConfigureAwait(false), "text/plain; charset=utf-8");
 
     /// <summary>The overlay script. Public, like the rest of the web client: it holds no data.</summary>
     [HttpGet("client.js")]

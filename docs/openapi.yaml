@@ -269,6 +269,23 @@ paths:
               schema: { $ref: "#/components/schemas/Status" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /XRay/Diagnostics:
+    get:
+      tags: [Administration]
+      operationId: getDiagnostics
+      summary: A report to paste into a bug report
+      description: |
+        Since version 0.1.14. Markdown listing versions, system, settings, how far the analysis got, and X-Ray's recent
+        warnings and errors from Jellyfin's log. Titles, names and file paths are hidden. Its wording may change at any
+        time, so read it, don't parse it.
+      responses:
+        "200":
+          description: The report.
+          content:
+            text/plain:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 components:
   securitySchemes:
     token:
