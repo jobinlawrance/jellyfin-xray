@@ -45,7 +45,7 @@ def wait(what, check, seconds, every=5):
             found = check()
             if found:
                 return found
-        except (urllib.error.URLError, ConnectionError, TimeoutError):
+        except (urllib.error.URLError, ConnectionError, TimeoutError, ValueError):
             pass
         time.sleep(every)
     sys.exit(f"Timed out waiting for {what}")
@@ -54,7 +54,8 @@ def wait(what, check, seconds, every=5):
 def main(base, movies):
     server = Server(base)
     step("Waiting for Jellyfin")
-    info = wait("the server", lambda: server.call("GET", "/System/Info/Public"), 300)
+    # While starting, Jellyfin can answer without the server's details.
+    info = wait("the server", lambda: (lambda i: i if isinstance(i, dict) and "Version" in i else None)(server.call("GET", "/System/Info/Public")), 300)
     print(f"Jellyfin {info['Version']}, {info.get('OperatingSystem') or 'unknown system'}")
 
     if not info.get("StartupWizardCompleted"):
