@@ -79,8 +79,15 @@ def main(base, movies):
         server.call("POST", "/Library/VirtualFolders", query={"name": "Films", "collectionType": "movies", "paths": movies, "refreshLibrary": "true"})
         library = wait("the library", lambda: next((f for f in server.call("GET", "/Library/VirtualFolders") if f["Name"] == "Films"), None), 120)
 
+    last_scan = [time.monotonic()]
+
     def film():
         items = server.call("GET", "/Items", query={"recursive": "true", "includeItemTypes": "Movie", "fields": "People"})["Items"]
+        # The scan started with the library can run before the library is ready and find nothing: start it again.
+        if not items and time.monotonic() - last_scan[0] > 45:
+            print("  no film yet, scanning again", flush=True)
+            server.call("POST", "/Library/Refresh")
+            last_scan[0] = time.monotonic()
         return next((i for i in items if len([p for p in i.get("People", []) if p.get("PrimaryImageTag")]) >= 2), None)
 
     movie = wait("the film's cast and photos from TMDb", film, 600, every=10)
