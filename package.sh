@@ -37,7 +37,10 @@ about = {
     "category": "General",
 }
 now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-(folder / "meta.json").write_text(json.dumps({**about, "imagePath": "logo.png", "version": version, "targetAbi": abi, "timestamp": now}, indent=2))
+# Jellyfin loads every .dll in the folder as .NET code unless told which ones are, and Windows' onnxruntime.dll is not:
+# it would disable the plugin.
+assemblies = ["Jellyfin.Plugin.XRay.dll", "XRay.Core.dll", "Microsoft.ML.OnnxRuntime.dll", "System.Numerics.Tensors.dll"]
+(folder / "meta.json").write_text(json.dumps({**about, "imagePath": "logo.png", "version": version, "targetAbi": abi, "timestamp": now, "assemblies": assemblies}, indent=2))
 
 package = pathlib.Path("dist") / f"x-ray_{version}.zip"
 with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
