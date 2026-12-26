@@ -23,6 +23,13 @@ public sealed class CastLabeller
     /// <summary>How much closer that named cluster must be than anyone else in the film.</summary>
     public double MinAdoptionMargin { get; init; } = 0.1;
 
+    /// <summary>
+    /// Similarity at which two clusters seen in one frame may still be one person: an actor playing twins, or a mirror.
+    /// High, as sharing a frame nearly always means two people. In one film with twins, the actor's two main clusters
+    /// reached 0.97, and faces that may be of different people up to 0.77.
+    /// </summary>
+    public double MinDoubleSimilarity { get; init; } = 0.85;
+
     /// <summary>A cluster may lose its best match to another cluster only for someone this close behind.</summary>
     public double MaxCompromise { get; init; } = 0.08;
 
@@ -83,6 +90,7 @@ public sealed class CastLabeller
         }
 
         AdoptByFilmLikeness(clusters, labels);
+        NameDoubles(clusters, cast, similarity, labels, CreateLabel);
         return labels;
 
         ClusterLabel CreateLabel(int c, int p)
@@ -136,6 +144,30 @@ public sealed class CastLabeller
                 // No surer than the name it is borrowing.
                 var confidence = Math.Min(Confidence(best.Similarity, margin), named[best.Index]!.Value.Confidence);
                 labels[c] = new ClusterLabel(person, best.Similarity, confidence);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Names clusters seen together with somebody already named whom they nearly equal. Comes last, so that a double
+    /// cannot take a name away from a small, unclear cluster of the same person in the same frame.
+    /// </summary>
+    private void NameDoubles(
+        IReadOnlyList<FaceCluster> clusters,
+        IReadOnlyList<CastReference> cast,
+        double[,] similarity,
+        ClusterLabel?[] labels,
+        Func<int, int, ClusterLabel> createLabel)
+    {
+        var named = (ClusterLabel?[])labels.Clone();
+        foreach (var c in Enumerable.Range(0, clusters.Count).Where(c => named[c] is null))
+        {
+            var p = Enumerable.Range(0, cast.Count).MaxBy(p => similarity[c, p]);
+            if (similarity[c, p] >= MinExtraSimilarity
+                && clusters.Where((_, other) => named[other]?.CastIndex == cast[p].CastIndex)
+                    .Any(other => VectorMath.Dot(other.Embedding, clusters[c].Embedding) >= MinDoubleSimilarity))
+            {
+                labels[c] = createLabel(c, p);
             }
         }
     }
