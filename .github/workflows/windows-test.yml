@@ -13,8 +13,6 @@ on:
 
 permissions:
   contents: read
-  # package.sh downloads the Windows ONNX Runtime from another run's artifacts.
-  actions: read
 
 env:
   JELLYFIN_ZIP: https://repo.jellyfin.org/files/server/windows/stable/v12.4/amd64/jellyfin_12.4-amd64.zip
@@ -36,8 +34,6 @@ jobs:
         with:
           node-version: 20
       - name: Package
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: ./package.sh
       - uses: actions/upload-artifact@v4
         with:
