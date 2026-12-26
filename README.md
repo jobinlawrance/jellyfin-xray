@@ -25,6 +25,7 @@ Developed largely with AI assistance (Claude), reviewed and tested by the mainta
 | [Swiftfin](https://github.com/jellyfin/Swiftfin) (iPhone, iPad, Apple TV) | Not planned: Swiftfin [does not support third-party plugins](https://github.com/jellyfin/Swiftfin/issues/2550#issuecomment-8005696535) | None |
 | [Wholphin](https://github.com/damontecres/Wholphin) (Android TV) | Built; asking the maintainer first | None yet |
 | [Streamyfin](https://github.com/streamyfin/streamyfin) (iPhone, iPad, Apple TV, Android, Android TV) | In review | [#2795](https://github.com/streamyfin/streamyfin/pull/2795) |
+| [Moonfin](https://github.com/Moonfin-Client/Moonfin-Core) (Android, Android TV, iPhone, iPad, Apple TV, Mac) | Built; the maintainer asked for mockups and a player button first ([issue #3019](https://github.com/Moonfin-Client/Moonfin-Core/issues/3019)) | None yet |
 
 Every app needs the plugin on your server. Apps that are not listed show nothing yet. [APPS.md](APPS.md) has
 screenshots of each app, and links to the forks with the changes, for apps that haven't taken them (yet). To add
@@ -32,7 +33,8 @@ X-Ray to another app, see [Use it in your own app](#use-it-in-your-own-app).
 
 ## Install the plugin
 
-Needs Jellyfin 12.4 or 10.11.11 (or newer) on 64-bit Intel/AMD Linux. Jellyfin 12.0 to 12.3 are offered the build
+Needs Jellyfin 12.4 or 10.11.11 (or newer) on 64-bit Intel/AMD Linux or Windows (Windows is new and
+uses the CPU only, see [Graphics cards](#graphics-cards)). Jellyfin 12.0 to 12.3 are offered the build
 for 10.11 instead, which should work but is not tested there: update Jellyfin to 12.4 to get the one made for 12.
 
 1. In Jellyfin, add the repository `https://www.iamparadox.dev/jellyfin/plugins/manifest.json` and install
@@ -72,7 +74,11 @@ not endorsed or certified by TMDB.
 | AMD | GPU, untested | CPU |
 | NVIDIA | CPU, untested | CPU |
 
-X-Ray works without a GPU, only slower. Whatever the GPU can't do runs on the CPU.
+X-Ray works without a GPU, only slower. Whatever the GPU can't do runs on the CPU. The table is for Linux: on Windows
+everything runs on the CPU for now.
+
+On Windows, X-Ray ships ONNX Runtime (the library that runs the face models) built from Microsoft's source without
+telemetry, because Microsoft's own Windows build reports usage to Microsoft as it starts.
 
 **Help wanted:** we have no NVIDIA or AMD card, so X-Ray has never run on a real one. If you have one, please
 [open an issue](https://github.com/jobinlawrance/jellyfin-xray/issues) to say whether it works, with your card's model and

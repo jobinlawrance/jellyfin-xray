@@ -1,0 +1,131 @@
+# Tries X-Ray on Windows, on GitHub's runner (no GPU): the face models on our own ONNX Runtime build, then the plugin in
+# a real Jellyfin from the startup wizard to the names in a scene. The film is a public domain one, Night of the Living
+# Dead (1968), cut to three minutes from the Internet Archive. Run by hand; nothing is released.
+name: Windows test
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to test
+        required: true
+        default: windows
+
+permissions:
+  contents: read
+
+env:
+  JELLYFIN_ZIP: https://repo.jellyfin.org/files/server/windows/stable/v12.4/amd64/jellyfin_12.4-amd64.zip
+  FILM: https://archive.org/download/night_of_the_living_dead_dvd/Night.mp4
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            9.0.x
+            10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Package
+        run: ./package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin
+          path: dist/*.zip
+          retention-days: 3
+
+  windows:
+    needs: package
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin
+          path: plugin-zips
+      - uses: actions/cache@v4
+        with:
+          path: downloads
+          key: jellyfin-windows-12.4
+      - uses: actions/cache@v4
+        with:
+          path: models
+          key: face-models-buffalo_l
+
+      - name: Get Jellyfin, the plugin and the film
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force downloads, plugin, portraits | Out-Null
+          if (-not (Test-Path downloads/jellyfin.zip)) { Invoke-WebRequest $env:JELLYFIN_ZIP -OutFile downloads/jellyfin.zip }
+          tar -xf downloads/jellyfin.zip -C $env:RUNNER_TEMP
+          $jellyfin = "$env:RUNNER_TEMP\jellyfin"
+          # Jellyfin's own ffmpeg and ffprobe, for the command-line test as well.
+          $jellyfin | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          tar -xf (Get-ChildItem plugin-zips/*.10.zip).FullName -C plugin
+          Get-ChildItem plugin | Format-Table Name, Length
+          $film = "$env:RUNNER_TEMP\movies\Night of the Living Dead (1968)"
+          New-Item -ItemType Directory -Force $film | Out-Null
+          & "$jellyfin\ffmpeg.exe" -loglevel error -ss 1200 -t 180 -i $env:FILM -c copy "$film\Night of the Living Dead (1968).mp4"
+          # Two faces from the clip itself stand in for portraits in the command-line test.
+          & "$jellyfin\ffmpeg.exe" -loglevel error -ss 60 -i "$film\Night of the Living Dead (1968).mp4" -frames:v 1 "portraits\01 Ben.jpg"
+          & "$jellyfin\ffmpeg.exe" -loglevel error -ss 84.1 -i "$film\Night of the Living Dead (1968).mp4" -frames:v 1 "portraits\02 Barbra.jpg"
+          "FILM=$film\Night of the Living Dead (1968).mp4" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Recognise faces with our ONNX Runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          dotnet build src/XRay.Cli -c Release -v q
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out = "src/XRay.Cli/bin/Release/net9.0"
+          # Swap Microsoft's copies for the plugin's, built without telemetry, wherever the build put them.
+          $ours = (Get-FileHash plugin/onnxruntime.dll).Hash
+          Get-ChildItem $out -Recurse -Include onnxruntime.dll, onnxruntime_providers_shared.dll | ForEach-Object {
+            Copy-Item "plugin/$($_.Name)" $_.FullName -Force
+            "{0}  {1}" -f (Get-FileHash $_.FullName).Hash, $_.FullName
+          }
+          dotnet "$out/xray.dll" $env:FILM portraits models --cpu 2>&1 | Tee-Object cli.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($name in "Ben", "Barbra") {
+            if (-not (Select-String -Quiet -Pattern "^#\d+\s+$name\s" cli.txt)) { throw "$name was not recognised" }
+          }
+
+      - name: Run X-Ray in Jellyfin
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $data = "$env:RUNNER_TEMP\jellyfin-data"
+          New-Item -ItemType Directory -Force "$data\plugins\X-Ray", "$data\data\xray" | Out-Null
+          Copy-Item plugin\* "$data\plugins\X-Ray" -Recurse
+          # The models the command-line test downloaded, so they are not fetched twice.
+          Copy-Item models "$data\data\xray\models" -Recurse
+          $arguments = "--datadir `"$data`" --cachedir `"$env:RUNNER_TEMP\jellyfin-cache`" --logdir `"$env:RUNNER_TEMP\jellyfin-logs`""
+          Start-Process "$env:RUNNER_TEMP\jellyfin\jellyfin.exe" -ArgumentList $arguments -WindowStyle Hidden `
+            -RedirectStandardOutput "$env:RUNNER_TEMP\jellyfin-out.txt" -RedirectStandardError "$env:RUNNER_TEMP\jellyfin-err.txt"
+          python tests/server/end_to_end.py http://127.0.0.1:8096 "$env:RUNNER_TEMP\movies"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Jellyfin's log
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP\jellyfin-logs" -Filter "log_*.log" -ErrorAction SilentlyContinue |
+            Get-Content | Select-String -Pattern "XRay|X-Ray|OnnxRuntime|\[ERR\]|\[FTL\]" -Context 0,3 | Select-Object -Last 80
+          Get-Content "$env:RUNNER_TEMP\jellyfin-err.txt" -Tail 30 -ErrorAction SilentlyContinue

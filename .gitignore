@@ -8,3 +8,4 @@ TestResults/
 .idea/
 # Model weights are downloaded on first run, never committed
 *.onnx
+__pycache__/

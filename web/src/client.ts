@@ -7,9 +7,20 @@ const REFRESH_MS = 250;
 const VERSION_RETRY_MS = 1000;
 const VERSION_TRIES = 15;
 // Jellyfin Enhanced's pause screen (https://github.com/n00bcodr/Jellyfin-Enhanced) covers the player after a few idle
-// seconds of pause and marks <html> with pause-screen-active meanwhile. Its title, details and plot fill the left, so the
-// panel takes the place of its disc art on the right, in its type, and the disc steps aside while the panel shows. Phones
-// held upright have no room beside its centred text, so there the panel waits until its screen is closed.
+// seconds of pause. Since its 12.20 it offers other plugins a slot where its disc art is, with an event each time the
+// screen opens and closes (docs/advanced/pause-screen-extensions.md in its repository): the list goes there, in its type.
+const SLOT_STYLE = `
+.xray-slot h2{margin:0 0 1em;font-size:.8em;font-weight:600;letter-spacing:.12em;text-transform:uppercase;opacity:.7}
+.xray-slot ul{list-style:none;margin:0;padding:0}
+.xray-slot li{display:flex;align-items:center;gap:1em;margin-bottom:1em}
+.xray-slot img,.xray-slot .xray-blank{width:3.2em;height:3.2em;object-fit:cover;border-radius:50%;background:#333;flex:none}
+.xray-slot strong,.xray-slot span{display:block;overflow-wrap:anywhere}
+.xray-slot strong{font-weight:600}
+.xray-slot span{opacity:.75;font-size:.8em}
+.xray-slot button{font:inherit;font-size:.75em;color:inherit;background:rgba(0,0,0,.1);border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:.45em .9em;cursor:pointer}`;
+// Older releases (12.19 is the last for Jellyfin 10.11) have no slot, only mark <html> with pause-screen-active while
+// the screen shows. There the panel takes the disc art's place by itself, and the disc steps aside while it shows.
+// Phones held upright have no room beside the centred text, so there the panel waits until the screen is closed.
 const JELLYFIN_ENHANCED_STYLE = `
 .pause-screen-active .xray{left:auto;right:var(--pause-screen-disc-right,5vw);top:50vh;transform:translateY(-50%);
  width:var(--pause-screen-disc-w,26vw);max-height:70vh;font-size:var(--pause-screen-text-size,1.2rem);text-shadow:none}
@@ -34,7 +45,8 @@ const STYLE = `
 .xray span{opacity:.75;font-size:.9em}
 .xray button{font:inherit;font-size:.9em;color:#fff;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.4);border-radius:.4em;padding:.45em .9em;cursor:pointer}
 @media (max-width:40em){.xray{left:.8em;font-size:.85em;width:60vw}}
-${JELLYFIN_ENHANCED_STYLE}`;
+${JELLYFIN_ENHANCED_STYLE}
+${SLOT_STYLE}`;
 
 let panel: HTMLElement | undefined;
 /** What is being played. The same title with another address may be another version of it. */
@@ -43,6 +55,25 @@ let playing: { titleId: string; address: string } | undefined;
 let itemId: string | undefined;
 let data: XRay | undefined;
 let shown: Scene | undefined;
+/** Jellyfin Enhanced's slot, while its pause screen is open, and what X-Ray put in it. */
+let slot: HTMLElement | undefined;
+let section: HTMLElement | undefined;
+
+document.addEventListener('je:pause-screen-shown', event => {
+    const container = (event as CustomEvent<{ container?: unknown }>).detail?.container;
+    // It empties the slot each time it opens, so the section is made again.
+    slot = container instanceof HTMLElement ? container : undefined;
+    section?.remove();
+    section = undefined;
+    shown = undefined;
+});
+document.addEventListener('je:pause-screen-hidden', () => {
+    slot = undefined;
+    // Removed, not hidden, so that the disc art comes back.
+    section?.remove();
+    section = undefined;
+    shown = undefined;
+});
 
 /** The player's controls. Jellyfin keeps the pages of titles played earlier, hidden, so only the current one counts. */
 function currentControls(): HTMLElement | null {
@@ -128,34 +159,42 @@ function describe(person: Person): HTMLLIElement {
     return row;
 }
 
-function render(scene: Scene, { People: people, Preview: preview }: XRay): void {
-    if (!panel) {
+let styled = false;
+
+function container(tag: string, className: string): HTMLElement {
+    if (!styled) {
         const style = document.createElement('style');
         style.textContent = STYLE + FIX_STYLE;
         document.head.append(style);
-        panel = document.createElement('aside');
-        panel.className = 'xray';
-        panel.setAttribute('aria-label', 'X-Ray: in this scene');
-        // Otherwise the player would treat a click here as pause or play.
-        for (const type of ['click', 'dblclick', 'pointerdown', 'wheel']) panel.addEventListener(type, event => event.stopPropagation());
+        styled = true;
     }
+
+    const element = document.createElement(tag);
+    element.className = className;
+    element.setAttribute('aria-label', 'X-Ray: in this scene');
+    // Otherwise the player would treat a click here as pause or play.
+    for (const type of ['click', 'dblclick', 'pointerdown', 'wheel']) element.addEventListener(type, event => event.stopPropagation());
+    return element;
+}
+
+function render(target: HTMLElement, scene: Scene, { People: people, Preview: preview }: XRay): void {
 
     const heading = document.createElement('h2');
     heading.textContent = 'In this scene';
     const list = document.createElement('ul');
     list.append(...scene.People.flatMap(index => people[index] ?? []).map(describe));
     // The list now changes within a scene, so leave it where the viewer scrolled to.
-    const scrolled = panel.scrollTop;
-    panel.replaceChildren(heading, list);
+    const scrolled = target.scrollTop;
+    target.replaceChildren(heading, list);
     if (!preview) {
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = 'Fix names';
         button.addEventListener('click', fix);
-        panel.append(button);
+        target.append(button);
     }
 
-    panel.scrollTop = scrolled;
+    target.scrollTop = scrolled;
 }
 
 function update(): void {
@@ -165,8 +204,21 @@ function update(): void {
     if (id !== playing?.titleId || (id && address !== playing?.address)) void start(id ? { titleId: id, address } : undefined);
 
     const scene = video ? data?.Scenes.find(s => video.currentTime >= s.Start && video.currentTime < s.End) : undefined;
-    if (video && data && scene) {
-        if (scene !== shown) render(scene, data);
+    if (video && data && scene && slot?.isConnected) {
+        panel?.remove();
+        if (!section || !section.isConnected) {
+            section = container('section', 'xray-slot');
+            shown = undefined;
+            slot.append(section);
+        }
+
+        if (scene !== shown) render(section, scene, data);
+        shown = scene;
+    } else if (video && data && scene) {
+        section?.remove();
+        section = undefined;
+        panel ??= container('aside', 'xray');
+        if (scene !== shown || panel.childElementCount === 0) render(panel, scene, data);
         shown = scene;
         // Only what is inside the full-screen element can be seen.
         const host = document.fullscreenElement ?? document.body;
@@ -177,6 +229,8 @@ function update(): void {
     } else {
         shown = undefined;
         panel?.remove();
+        section?.remove();
+        section = undefined;
     }
 }
 

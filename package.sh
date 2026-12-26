@@ -9,6 +9,20 @@ base=$(sed -n 's:.*<BaseVersion>\(.*\)</BaseVersion>.*:\1:p' Directory.Build.pro
 address=${1:-https://github.com/jobinlawrance/jellyfin-xray/releases/download/v$base}
 previous=${2:-}
 dotnet build src/Jellyfin.Plugin.XRay -c Release
+# ONNX Runtime for Windows comes from our own build without telemetry (.github/workflows/onnxruntime-windows.yml), not
+# from Microsoft's package. Its files are kept in the release onnxruntime-win-<version> and must match the checksums in
+# onnxruntime-windows.sha256.
+ort=$(sed -n 's:.*Include="Microsoft.ML.OnnxRuntime" Version="\([^"]*\)".*:\1:p' src/XRay.Core/XRay.Core.csproj)
+windows="obj/onnxruntime-win-x64-$ort"
+if ! (cd "$windows" 2>/dev/null && sha256sum --quiet -c ../../onnxruntime-windows.sha256); then
+    rm -rf "$windows"
+    mkdir -p "$windows"
+    for file in onnxruntime.dll onnxruntime_providers_shared.dll; do
+        curl -fsSL --retry 3 -o "$windows/$file" \
+            "https://github.com/jobinlawrance/jellyfin-xray/releases/download/onnxruntime-win-$ort/$file"
+    done
+    (cd "$windows" && sha256sum -c ../../onnxruntime-windows.sha256)
+fi
 dotnet publish src/XRay.GpuWorker -c Release
 rm -rf dist
 mkdir dist
@@ -22,6 +36,9 @@ package() { # <.NET version> <plugin version> <Jellyfin series> <oldest Jellyfin
         libonnxruntime.so libonnxruntime_providers_shared.so; do
         cp "src/Jellyfin.Plugin.XRay/bin/Release/$1/linux-x64/$file" "$out/"
     done
+    # Each system loads its own library by name (libonnxruntime.so on Linux, onnxruntime.dll on Windows) from the
+    # plugin's folder, so one zip serves both. xray-gpu, the Intel GPU helper, is Linux only and unused on Windows.
+    cp "$windows/onnxruntime.dll" "$windows/onnxruntime_providers_shared.dll" "$out/"
     cp src/XRay.GpuWorker/bin/Release/net10.0/linux-x64/publish/xray-gpu "$out/"
     cp logo.png "$out/"
     python3 - "$out" "$2" "$4" "$address" "$3" <<'PY'
@@ -37,7 +54,10 @@ about = {
     "category": "General",
 }
 now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-(folder / "meta.json").write_text(json.dumps({**about, "imagePath": "logo.png", "version": version, "targetAbi": abi, "timestamp": now}, indent=2))
+# Jellyfin loads every .dll in the folder as .NET code unless told which ones are, and Windows' onnxruntime.dll is not:
+# it would disable the plugin.
+assemblies = ["Jellyfin.Plugin.XRay.dll", "XRay.Core.dll", "Microsoft.ML.OnnxRuntime.dll", "System.Numerics.Tensors.dll"]
+(folder / "meta.json").write_text(json.dumps({**about, "imagePath": "logo.png", "version": version, "targetAbi": abi, "timestamp": now, "assemblies": assemblies}, indent=2))
 
 package = pathlib.Path("dist") / f"x-ray_{version}.zip"
 with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:

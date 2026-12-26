@@ -64,7 +64,8 @@ jobs:
           mkdir files
           cp "$out/onnxruntime.dll" "$out/onnxruntime_providers_shared.dll" files/
           (cd files && sha256sum *.dll > SHA256SUMS && cat SHA256SUMS)
-      # Kept as an artifact of this run for now, not a release.
+      # Kept as an artifact of this run. To use it, attach these files to a pre-release named onnxruntime-win-<version>,
+      # not marked latest (the plugin catalog reads the latest release), and update onnxruntime-windows.sha256.
       - uses: actions/upload-artifact@v4
         with:
           name: onnxruntime-win-x64-${{ inputs.version }}
