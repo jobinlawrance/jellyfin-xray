@@ -25,6 +25,7 @@ Developed largely with AI assistance (Claude), reviewed and tested by the mainta
 | [Swiftfin](https://github.com/jellyfin/Swiftfin) (iPhone, iPad, Apple TV) | Not planned: Swiftfin [does not support third-party plugins](https://github.com/jellyfin/Swiftfin/issues/2550#issuecomment-8005696535) | None |
 | [Wholphin](https://github.com/damontecres/Wholphin) (Android TV) | Built; asking the maintainer first | None yet |
 | [Streamyfin](https://github.com/streamyfin/streamyfin) (iPhone, iPad, Apple TV, Android, Android TV) | In review | [#2795](https://github.com/streamyfin/streamyfin/pull/2795) |
+| [Moonfin](https://github.com/Moonfin-Client/Moonfin-Core) (Android, Android TV, iPhone, iPad, Apple TV, Mac) | Built; the maintainer asked for mockups and a player button first ([issue #3019](https://github.com/Moonfin-Client/Moonfin-Core/issues/3019)) | None yet |
 
 Every app needs the plugin on your server. Apps that are not listed show nothing yet. [APPS.md](APPS.md) has
 screenshots of each app, and links to the forks with the changes, for apps that haven't taken them (yet). To add
