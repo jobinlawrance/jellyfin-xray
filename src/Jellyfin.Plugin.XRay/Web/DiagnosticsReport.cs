@@ -117,7 +117,7 @@ public class DiagnosticsReport(
         return $"{now.Stage}{(now.Stage == AnalysisStage.Idle ? string.Empty : $", on the {(now.UsesGpu ? "GPU" : "CPU")}")}; "
             + $"this pass {now.Finished} of {now.Total} done, {now.Skipped} skipped, {now.Failed} failed; "
             + $"latest results since Jellyfin started: {(outcomes.Length == 0 ? "none" : outcomes)}"
-            + (average > 0 ? $", {average / 60:F0} min a title on average" : string.Empty);
+            + (average switch { <= 0 => string.Empty, < 120 => $", {average:F0} s a title on average", _ => $", {average / 60:F0} min a title on average" });
     }
 
     // Jellyfin keeps the current log open for writing, so it is read without locking it.
