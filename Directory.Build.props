@@ -3,7 +3,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <BaseVersion>0.1.11</BaseVersion>
+    <BaseVersion>0.1.13</BaseVersion>
     <Version>$(BaseVersion).0</Version>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
   </PropertyGroup>

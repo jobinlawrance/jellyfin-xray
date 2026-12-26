@@ -1,0 +1,72 @@
+# Builds ONNX Runtime for Windows from Microsoft's source, without telemetry, and keeps it as an artifact of the run.
+# Microsoft's own Windows library reports usage through Windows' event tracing as it starts, before any setting can stop it, and the plugin must never send telemetry. A build from source has none: --no_telemetry
+# leaves out the reporter that sends over HTTPS, and only Microsoft's private build files name the event group that
+# Windows forwards to Microsoft. Run it by hand whenever Microsoft.ML.OnnxRuntime is upgraded in XRay.Core.csproj.
+name: ONNX Runtime for Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: ONNX Runtime version, the same as Microsoft.ML.OnnxRuntime in XRay.Core.csproj
+        required: true
+        default: "1.32.0"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 360
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/onnxruntime
+          ref: v${{ inputs.version }}
+          path: ort
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Install the build's Python modules
+        run: python -m pip install -r ort/tools/ci_build/github/windows/python/requirements.txt
+      - name: Build
+        shell: pwsh
+        working-directory: ort
+        run: |
+          # Whichever Visual Studio the runner image has: 2022 is 17, 2026 is 18.
+          $vs = (& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationVersion).Split(".")[0]
+          $generator = @{ "17" = "Visual Studio 17 2022"; "18" = "Visual Studio 18 2026" }[$vs]
+          if (-not $generator) { throw "No supported Visual Studio found (vswhere says '$vs')" }
+          Write-Host "Building with $generator"
+          python tools\ci_build\build.py --build_dir build --config Release --build_shared_lib --parallel --skip_tests `
+            --no_telemetry --cmake_generator $generator
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check
+        shell: bash
+        run: |
+          set -eu
+          out=ort/build/Release/Release
+          ls -la "$out"/*.dll
+          # Microsoft's official builds put the group Windows forwards to Microsoft in this file. It must not exist.
+          test ! -e ort/include/onnxruntime/core/platform/windows/TraceLoggingConfigPrivate.h
+          # The HTTPS reporter (1DS) and its address must be absent.
+          if grep -a -q -i "events.data.microsoft.com" "$out/onnxruntime.dll"; then echo "1DS telemetry found"; exit 1; fi
+          grep -a -q "$VERSION" "$out/onnxruntime.dll"
+      - name: Collect
+        shell: bash
+        run: |
+          set -eu
+          out=ort/build/Release/Release
+          mkdir files
+          cp "$out/onnxruntime.dll" "$out/onnxruntime_providers_shared.dll" files/
+          (cd files && sha256sum *.dll > SHA256SUMS && cat SHA256SUMS)
+      # Kept as an artifact of this run for now, not a release.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: onnxruntime-win-x64-${{ inputs.version }}
+          path: files/
+          retention-days: 90

@@ -32,7 +32,8 @@ X-Ray to another app, see [Use it in your own app](#use-it-in-your-own-app).
 
 ## Install the plugin
 
-Needs Jellyfin 12.4 or 10.11.11 on 64-bit Intel/AMD Linux.
+Needs Jellyfin 12.4 or 10.11.11 (or newer) on 64-bit Intel/AMD Linux. Jellyfin 12.0 to 12.3 are offered the build
+for 10.11 instead, which should work but is not tested there: update Jellyfin to 12.4 to get the one made for 12.
 
 1. In Jellyfin, add the repository `https://www.iamparadox.dev/jellyfin/plugins/manifest.json` and install
    **File Transformation**. X-Ray uses it to add its panel to the web player.
