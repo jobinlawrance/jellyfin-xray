@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      # package.sh downloads the Windows ONNX Runtime from another run's artifacts.
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,6 +40,8 @@ jobs:
           echo /usr/lib/jellyfin-ffmpeg >> "$GITHUB_PATH"
       - run: dotnet test tests/XRay.Core.Tests
       - name: Package
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           page="https://github.com/$GITHUB_REPOSITORY/releases"
           version=$(sed -n 's:.*<BaseVersion>\(.*\)</BaseVersion>.*:\1:p' Directory.Build.props)

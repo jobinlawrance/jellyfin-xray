@@ -10,16 +10,15 @@ address=${1:-https://github.com/jobinlawrance/jellyfin-xray/releases/download/v$
 previous=${2:-}
 dotnet build src/Jellyfin.Plugin.XRay -c Release
 # ONNX Runtime for Windows comes from our own build without telemetry (.github/workflows/onnxruntime-windows.yml), not
-# from Microsoft's package, and must match the checksums kept in onnxruntime-windows.sha256.
+# from Microsoft's package: the artifact of the run below, which must match the checksums in onnxruntime-windows.sha256.
+# Artifacts expire after 90 days; run the workflow again and update both then. Needs gh, logged in.
+windows_run=51866232516
 ort=$(sed -n 's:.*Include="Microsoft.ML.OnnxRuntime" Version="\([^"]*\)".*:\1:p' src/XRay.Core/XRay.Core.csproj)
 windows="obj/onnxruntime-win-x64-$ort"
 if ! (cd "$windows" 2>/dev/null && sha256sum --quiet -c ../../onnxruntime-windows.sha256); then
     rm -rf "$windows"
     mkdir -p "$windows"
-    for file in onnxruntime.dll onnxruntime_providers_shared.dll; do
-        curl -fsSL --retry 3 -o "$windows/$file" \
-            "https://github.com/jobinlawrance/jellyfin-xray/releases/download/onnxruntime-win-x64-$ort/$file"
-    done
+    gh run download "$windows_run" -R jobinlawrance/jellyfin-xray -n "onnxruntime-win-x64-$ort" -D "$windows"
     (cd "$windows" && sha256sum -c ../../onnxruntime-windows.sha256)
 fi
 dotnet publish src/XRay.GpuWorker -c Release
