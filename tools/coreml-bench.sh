@@ -12,7 +12,7 @@ release=https://github.com/jobinlawrance/jellyfin-xray/releases/download/coreml-
 film=https://archive.org/download/night_of_the_living_dead_dvd/Night.mp4
 img=https://image.tmdb.org/t/p/w500
 
-echo "== X-Ray's command-line tool (about 40 MB)"
+echo "== X-Ray's command-line tool (about 50 MB)"
 curl -fL# -o xray-cli.tar.gz "$release/xray-cli-osx-arm64.tar.gz"
 rm -rf xray-cli && tar -xzf xray-cli.tar.gz
 
