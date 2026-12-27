@@ -23,6 +23,12 @@ public sealed class ScrfdDetector : IDisposable
     /// <summary>Length of the image's longest side when fed to the network.</summary>
     public int InputSize { get; init; } = 640;
 
+    /// <summary>
+    /// Feeds every frame as an InputSize square. CoreML needs this: the model declares the output shapes of a square,
+    /// and CoreML holds it to them.
+    /// </summary>
+    public bool Square { get; init; }
+
     public float ScoreThreshold { get; init; } = 0.5f;
 
     public float OverlapThreshold { get; init; } = 0.4f;
@@ -32,8 +38,8 @@ public sealed class ScrfdDetector : IDisposable
         var scale = (float)InputSize / Math.Max(frame.Width, frame.Height);
 
         // Pad only up to the next multiple of the largest stride: a wide frame then costs far less than a square.
-        var width = RoundUp((int)(frame.Width * scale));
-        var height = RoundUp((int)(frame.Height * scale));
+        var width = Square ? InputSize : RoundUp((int)(frame.Width * scale));
+        var height = Square ? InputSize : RoundUp((int)(frame.Height * scale));
         var input = Prepare(frame, scale, width, height);
 
         using var tensor = OrtValue.CreateTensorValueFromMemory(input, [1, 3, height, width]);

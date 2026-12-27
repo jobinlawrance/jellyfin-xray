@@ -37,7 +37,7 @@ public sealed class OnnxFaceAnalyzer : IFaceAnalyzer
     }
 
     /// <param name="addGpu">Adds the GPU's execution provider, or null for the CPU only.</param>
-    private OnnxFaceAnalyzer(ModelPaths models, int threads, Action<SessionOptions>? addGpu)
+    private OnnxFaceAnalyzer(ModelPaths models, int threads, Action<SessionOptions>? addGpu, bool square = false)
     {
         _options = new SessionOptions
         {
@@ -53,7 +53,7 @@ public sealed class OnnxFaceAnalyzer : IFaceAnalyzer
         {
             addGpu?.Invoke(_options);
             UsesGpu = addGpu is not null;
-            _detector = new ScrfdDetector(models.Detector, _options);
+            _detector = new ScrfdDetector(models.Detector, _options) { Square = square };
             _embedder = new ArcFaceEmbedder(models.Embedder, _options);
         }
         catch
@@ -151,7 +151,7 @@ public sealed class OnnxFaceAnalyzer : IFaceAnalyzer
                 settings["ModelCacheDirectory"] = cache;
             }
 
-            analyzer = new OnnxFaceAnalyzer(models, threads, options => options.AppendExecutionProvider("CoreML", settings));
+            analyzer = new OnnxFaceAnalyzer(models, threads, options => options.AppendExecutionProvider("CoreML", settings), square: true);
             analyzer.WarmUp();
             logger.LogInformation("Recognising faces with CoreML ({Units}, {Format})", units, format);
             return analyzer;
@@ -180,9 +180,12 @@ public sealed class OnnxFaceAnalyzer : IFaceAnalyzer
     /// <summary>Runs both models once, so a driver that loads but cannot compute is caught before a title starts.</summary>
     private void WarmUp()
     {
-        var frame = new RgbFrame(FaceAligner.Size, FaceAligner.Size, new byte[FaceAligner.Size * FaceAligner.Size * 3], 0);
+        // Wide, with two faces, as real frames are: CoreML only fails on shapes it was not given before.
+        var frame = new RgbFrame(FaceAligner.Size * 2, FaceAligner.Size, new byte[FaceAligner.Size * FaceAligner.Size * 6], 0);
         _detector.Detect(frame);
-        _embedder.Embed(frame, [new FaceCandidate(default, 0, [38, 52, 74, 52, 56, 72, 42, 92, 71, 92])]);
+        _embedder.Embed(frame, [
+            new FaceCandidate(default, 0, [38, 52, 74, 52, 56, 72, 42, 92, 71, 92]),
+            new FaceCandidate(default, 0, [150, 52, 186, 52, 168, 72, 154, 92, 183, 92])]);
     }
 
     public void Dispose()
