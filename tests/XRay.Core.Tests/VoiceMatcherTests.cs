@@ -1,3 +1,4 @@
+using XRay.Core.Labelling;
 using XRay.Core.Media;
 using XRay.Core.Models;
 using XRay.Core.Voice;
@@ -53,13 +54,13 @@ public sealed class VoiceMatcherTests
     }
 
     [Fact]
-    public void NamesAnUnrecognisedFaceByTheVoiceHeardWithIt()
+    public void NamesAnUnclearFaceByTheVoiceHeardWithIt()
     {
-        // A masked face (cluster 3, unnamed) is seen 60-80 s while Bob's voice is heard and Bob's face is not.
+        // An unclear face (cluster 3, unnamed, a bit like Bob) is seen 60-80 s while Bob's voice is heard and Bob's face is not.
         var faces = Document(
-            Cluster(1, 0, 0.9, (0, 20)),
-            Cluster(2, 1, 0.9, (30, 50)),
-            Cluster(3, null, 0, (60, 80)));
+            Cluster(1, 0, 0.9, (0, 20)) with { Signature = FaceSignature.Of(Unit(1, 0, 0, 0)) },
+            Cluster(2, 1, 0.9, (30, 50)) with { Signature = FaceSignature.Of(Unit(0, 1, 0, 0)) },
+            Cluster(3, null, 0, (60, 80)) with { Signature = FaceSignature.Of(Unit(0.3f, 1, 1, 0)) });
         var samples = Speak(Alice, 0, 20).Concat(Speak(Bob, 30, 50)).Concat(Speak(Bob, 60, 80)).ToList();
 
         var voices = new VoiceMatcher().Match(samples, faces, 0, null, 60);
@@ -68,6 +69,19 @@ public sealed class VoiceMatcherTests
         Assert.Equal(3, face.ClusterId);
         Assert.Equal(1, face.PersonId);
         Assert.True(face.Share > 0.9);
+    }
+
+    [Fact]
+    public void DoesNotNameAListenerAfterTheVoiceTheyHear()
+    {
+        // Cluster 3 looks like Alice but is seen while Bob talks off screen: a reaction shot.
+        var faces = Document(
+            Cluster(1, 0, 0.9, (0, 20)) with { Signature = FaceSignature.Of(Unit(1, 0, 0, 0)) },
+            Cluster(2, 1, 0.9, (30, 50)) with { Signature = FaceSignature.Of(Unit(0, 1, 0, 0)) },
+            Cluster(3, null, 0, (60, 80)) with { Signature = FaceSignature.Of(Unit(1, 0.3f, 1, 0)) });
+        var samples = Speak(Alice, 0, 20).Concat(Speak(Bob, 30, 50)).Concat(Speak(Bob, 60, 80)).ToList();
+
+        Assert.Empty(new VoiceMatcher().Match(samples, faces, 0, null, 60).Faces);
     }
 
     [Fact]

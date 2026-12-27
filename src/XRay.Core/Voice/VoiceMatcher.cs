@@ -42,6 +42,12 @@ public sealed class VoiceMatcher
     /// <summary>And that voice must be this share of the speech heard while the face is seen.</summary>
     public double MinFaceShare { get; init; } = 0.6;
 
+    /// <summary>
+    /// And the face must look most like that same person, at least this much. On Charade every face named by voice
+    /// alone that failed this was wrong: people listening while someone off screen spoke, or a photograph.
+    /// </summary>
+    public double MinFaceLikeness { get; init; } = 0.3;
+
     public XRayVoices Match(IReadOnlyList<VoiceSample> samples, XRayDocument faces, int audioTrack, string? language, double speechSeconds)
     {
         var people = faces.Clusters
@@ -158,18 +164,31 @@ public sealed class VoiceMatcher
     }
 
     /// <summary>
-    /// Names faces nobody recognised, such as masked ones, when one person's voice is heard whenever they are seen and
-    /// that person's own face is not on screen at the time.
+    /// Names faces too unclear to recognise when one person's voice is heard whenever they are seen, that person's own
+    /// face is not on screen at the time, and the face looks more like them than like anyone else.
     /// </summary>
     internal IReadOnlyList<XRayFaceByVoice> FacesByVoice(XRayDocument faces, IReadOnlyList<XRayVoiceSegment> segments, IReadOnlyDictionary<int, IReadOnlyList<TimeRange>> people)
     {
+        var looks = faces.Clusters
+            .Where(c => c.IsShown(MinFaceConfidence) && c.Signature is not null)
+            .Select(c => (Person: c.PersonId!.Value, Face: FaceSignature.ToVector(c.Signature!)))
+            .ToList();
         var speech = TimeRange.Merge(segments.Select(s => new TimeRange(s.Start, s.End)), 1e-6);
         var byPerson = segments.Where(s => s.PersonId is not null)
             .GroupBy(s => s.PersonId!.Value)
             .ToDictionary(g => g.Key, g => TimeRange.Merge(g.Select(s => new TimeRange(s.Start, s.End)), 1e-6));
         var named = new List<XRayFaceByVoice>();
-        foreach (var cluster in faces.Clusters.Where(c => !c.IsShown(MinFaceConfidence) && !c.Corrected))
+        foreach (var cluster in faces.Clusters.Where(c => !c.IsShown(MinFaceConfidence) && !c.Corrected && c.Signature is not null))
         {
+            var face = FaceSignature.ToVector(cluster.Signature!);
+            var likest = looks.Select(l => (l.Person, Likeness: VectorMath.Dot(face, l.Face)))
+                .OrderByDescending(l => l.Likeness)
+                .FirstOrDefault();
+            if (looks.Count == 0 || likest.Likeness < MinFaceLikeness)
+            {
+                continue;
+            }
+
             var seen = TimeRange.Merge(cluster.Appearances, 1e-6);
             var heard = Overlap(seen, speech);
             if (heard < MinFaceSpeech)
@@ -181,7 +200,7 @@ public sealed class VoiceMatcher
                 .Select(p => (Person: p.Key, Time: Overlap(Without(seen, people.GetValueOrDefault(p.Key) ?? []), p.Value)))
                 .OrderByDescending(x => x.Time)
                 .FirstOrDefault();
-            if (best.Time >= MinFaceSpeech && best.Time / heard >= MinFaceShare)
+            if (best.Person == likest.Person && best.Time >= MinFaceSpeech && best.Time / heard >= MinFaceShare)
             {
                 named.Add(new XRayFaceByVoice(cluster.Id, best.Person, Math.Round(best.Time / heard, 3)));
             }
