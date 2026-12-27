@@ -67,13 +67,32 @@ X-Ray analyses every film and episode in the libraries you choose. To leave some
 that also holds live action, add rules under **Settings → Titles to leave out**, by film or show, tag or genre:
 
 - **Skip:** not analysed.
-- **Voice only:** for animation. X-Ray is learning to recognise actors by their voices
-  ([#11](https://github.com/jobinlawrance/jellyfin-xray/issues/11)), and these titles will get only that. Until then
-  they are left out too.
+- **Voice only:** for animation. Left out for now too: X-Ray learns voices from faces (see
+  [Voices](#voices-beta)), so a title without faces has none to learn
+  ([#11](https://github.com/jobinlawrance/jellyfin-xray/issues/11)).
 
 Genres mostly come from TMDB, so a rule for **Animation** needs no tagging. A tag or genre on a show covers all its
 episodes. Titles analysed before a rule applied keep their X-Ray. The **Titles** tab shows which rule covers each one,
 and its **Left out** filter lists them all.
+
+## Voices (beta)
+
+Turn on **Use voices** in the **Beta** tab and X-Ray also listens. It learns each actor's voice from the moments when
+only their face is on screen, then matches every stretch of speech against those voices. Viewers see:
+
+- people listed while they talk off screen, in a scene they are seen in;
+- faces too unclear to recognise named, when the voice heard with them belongs to the person they look most like.
+
+The audio is read together with the video, from the track in the title's original language when Jellyfin knows it
+(Jellyfin 12), else the one the file marks as original or default. Titles analysed before you turned it on are listened
+to at the next run: about two minutes for a film on two cores. The first run downloads about 32 MB of models:
+[Silero VAD](https://github.com/snakers4/silero-vad) (MIT) finds speech and
+[3D-Speaker](https://github.com/modelscope/3D-Speaker)'s CAM++ (Apache 2.0) tells voices apart. Voices never leave
+your server.
+
+On Charade it named 56% of the speech, and the two halves of the film agreed on 99-100% of the names. Masked characters
+and animation still get nothing: those need voices learned some other way. Please tell us how it does on your titles
+in [#11](https://github.com/jobinlawrance/jellyfin-xray/issues/11).
 
 ## Recognise more people
 

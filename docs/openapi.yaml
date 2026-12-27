@@ -445,15 +445,24 @@ components:
           type: string
           enum: [Full, VoiceOnly, Skip]
           description: >
-            What the admin's tag and genre rules say about the title. VoiceOnly titles are not analysed until voice
-            matching exists. A title analysed before a rule applied keeps its result. Since version 0.1.17.
+            What the admin's tag and genre rules say about the title. VoiceOnly titles are not analysed: voices are
+            learned from faces, so a title without faces has none to learn. A title analysed before a rule applied
+            keeps its result. Since version 0.1.17.
         Rule: { type: string, example: "genre \"Animation\"", description: "The rule behind a Mode other than Full, such as title \"Bad Monkey\", tag \"animated\" or genre \"Animation\". Since version 0.1.17; titles since 0.1.18." }
         Named: { type: integer, minimum: 0, example: 7, description: "How many different people viewers see named in the title, preview or full. Missing until there is a result. Since version 0.1.20." }
+        Voices:
+          type: object
+          description: What voice matching (beta) made of the title. Missing until it has been listened to. Since version 0.1.21.
+          required: [People, Speech, Named]
+          properties:
+            People: { type: integer, minimum: 0, example: 9, description: "Whose voices were learned." }
+            Speech: { type: number, example: 2905.2, description: "Seconds of speech found." }
+            Named: { type: number, example: 1660, description: "Seconds of it said by someone recognised." }
     Status:
       type: object
       required: [Stage, UsesGpu, TitleId, TitleProgress, Total, Finished, Skipped, Failed, Next, Results]
       properties:
-        Stage: { type: string, enum: [Idle, FindingTitles, Downloading, LoadingModels, UpdatingNames, Previewing, RecognisingFaces], description: UpdatingNames is since version 0.1.11. }
+        Stage: { type: string, enum: [Idle, FindingTitles, Downloading, LoadingModels, UpdatingNames, Previewing, RecognisingFaces, ListeningForVoices], description: "UpdatingNames is since version 0.1.11, ListeningForVoices (titles analysed before voices were turned on) since 0.1.21." }
         Download: { $ref: "#/components/schemas/Download" }
         UsesGpu: { type: boolean }
         TitleId: { $ref: "#/components/schemas/Id" }
