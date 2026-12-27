@@ -98,7 +98,7 @@ not endorsed or certified by TMDB.
 
 X-Ray works without a GPU, only slower. Whatever the GPU can't do runs on the CPU. The table is for 64-bit Intel/AMD
 Linux: on ARM64, Macs and Windows everything runs on the CPU for now. Apple's GPU and Neural Engine are planned
-([#15](https://github.com/jobinlawrance/jellyfin-xray/issues/15)), for Jellyfin installed on the Mac itself (Docker on a
+([#25](https://github.com/jobinlawrance/jellyfin-xray/issues/25)), for Jellyfin installed on the Mac itself (Docker on a
 Mac has no GPU).
 
 **NVIDIA** needs driver 580 or newer (for CUDA 13) and a card CUDA 13 supports (Turing or newer: GeForce GTX 16 and RTX 20

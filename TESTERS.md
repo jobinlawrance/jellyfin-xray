@@ -8,7 +8,7 @@ X-Ray's own end-to-end test on their hardware when a build needs it, and paste t
 | Hardware | Why |
 |---|---|
 | NVIDIA cards (driver 580 or newer) | Face recognition with CUDA is built but has never run on a real card ([#8](https://github.com/jobinlawrance/jellyfin-xray/issues/8)) |
-| Apple silicon Macs, ARM Linux (Raspberry Pi, NAS) | ARM64 is new: tested on GitHub's machines, not yet on yours ([#15](https://github.com/jobinlawrance/jellyfin-xray/issues/15)) |
+| Apple silicon Macs, ARM Linux (Raspberry Pi, NAS) | ARM64 is new: tested on GitHub's machines, not yet on yours ([#15](https://github.com/jobinlawrance/jellyfin-xray/issues/15)). Apple's GPU is next ([#25](https://github.com/jobinlawrance/jellyfin-xray/issues/25)) |
 | AMD cards | Video decoding works; face recognition on the GPU is not built yet |
 | Windows with any GPU | Windows recognises faces on the CPU only |
 | Intel GPUs | Already tested, but more generations help catch regressions |
