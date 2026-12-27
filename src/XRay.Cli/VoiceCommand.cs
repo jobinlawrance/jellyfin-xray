@@ -54,12 +54,24 @@ internal static class VoiceCommand
         var voiceSamples = embedder.Embed(samples, speech, cancellationToken);
         Console.WriteLine($"Voice fingerprints: {voiceSamples.Count} with {model}, in {clock.Elapsed.TotalSeconds:F1} s");
 
-        clock.Restart();
-        var similarity = float.Parse(Option("similarity") ?? "0.5", CultureInfo.InvariantCulture);
-        var voices = new VoiceClusterer { MinSimilarity = similarity }.Cluster(voiceSamples);
-        Console.WriteLine($"Voices: {voices.Count} groups ({voices.Count(v => v.SpeakingTime >= 4)} heard for 4 s or more), clustered in {clock.Elapsed.TotalSeconds:F1} s");
-
+        // Several thresholds can be compared in one run; the last one gets the full table and the report.
+        var thresholds = (Option("similarity") ?? "0.5").Split(',').Select(t => float.Parse(t, CultureInfo.InvariantCulture)).ToList();
         var labeller = new VoiceLabeller();
+        foreach (var threshold in thresholds.SkipLast(1))
+        {
+            var trial = new VoiceClusterer { MinSimilarity = threshold }.Cluster(voiceSamples);
+            var trialMatches = labeller.Label(trial, faces);
+            var named = trialMatches.Where(m => m.PersonId is not null).ToList();
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"similarity {threshold:F2}: {trial.Count} groups, {trial.Count(v => v.SpeakingTime >= 4)} of 4 s or more; named {named.Sum(m => m.Cluster.SpeakingTime):F0} of {trial.Sum(v => v.SpeakingTime):F0} s; {named.Count} named groups for {named.Select(m => m.PersonId).Distinct().Count()} people; unseen {named.Sum(m => m.Unseen):F0} s"));
+        }
+
+        clock.Restart();
+        var similarity = thresholds[^1];
+        var voices = new VoiceClusterer { MinSimilarity = similarity }.Cluster(voiceSamples);
+        Console.WriteLine($"Voices at {similarity}: {voices.Count} groups ({voices.Count(v => v.SpeakingTime >= 4)} heard for 4 s or more), clustered in {clock.Elapsed.TotalSeconds:F1} s");
+
         var matches = labeller.Label(voices, faces);
 
         // Name each voice again from each half of the title alone: a real match should hold in both.
@@ -78,7 +90,7 @@ internal static class VoiceCommand
         for (var i = 0; i < matches.Count; i++)
         {
             var m = matches[i];
-            if (m.Cluster.SpeakingTime < 4)
+            if (m.Cluster.SpeakingTime < 4 || i >= 30)
             {
                 continue;
             }
