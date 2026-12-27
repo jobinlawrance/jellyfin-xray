@@ -216,4 +216,4 @@ whether AI tools helped: see [CONTRIBUTING.md](CONTRIBUTING.md). Security proble
 
 ## Licence
 
-Code and logo: GPL-3.0. The InsightFace models are for non-commercial use only and are downloaded, not included.
+Code and logo: GPL-3.0. The InsightFace models are, in InsightFace's words, "available for non-commercial research purposes only" ([licence](https://github.com/deepinsight/insightface#license)), and are downloaded, not included.
