@@ -131,6 +131,39 @@ public sealed class OnnxFaceAnalyzer : IFaceAnalyzer
         }
     }
 
+    /// <summary>
+    /// Uses Apple's GPU and Neural Engine through CoreML, which ONNX Runtime's macOS build includes, otherwise returns
+    /// null. Parts of the models CoreML cannot run stay on the CPU.
+    /// </summary>
+    /// <param name="cache">Where CoreML keeps the compiled models, so later starts are quick.</param>
+    /// <param name="units">ALL, CPUAndGPU, CPUAndNeuralEngine or CPUOnly.</param>
+    /// <param name="format">MLProgram or NeuralNetwork.</param>
+    public static OnnxFaceAnalyzer? TryCreateOnCoreML(
+        ModelPaths models, string? cache, ILogger logger, int threads = 0, string units = "ALL", string format = "MLProgram")
+    {
+        OnnxFaceAnalyzer? analyzer = null;
+        try
+        {
+            var settings = new Dictionary<string, string> { ["MLComputeUnits"] = units, ["ModelFormat"] = format };
+            if (cache is not null)
+            {
+                Directory.CreateDirectory(cache);
+                settings["ModelCacheDirectory"] = cache;
+            }
+
+            analyzer = new OnnxFaceAnalyzer(models, threads, options => options.AppendExecutionProvider("CoreML", settings));
+            analyzer.WarmUp();
+            logger.LogInformation("Recognising faces with CoreML ({Units}, {Format})", units, format);
+            return analyzer;
+        }
+        catch (Exception ex) when (ex is OnnxRuntimeException or DllNotFoundException or EntryPointNotFoundException)
+        {
+            analyzer?.Dispose();
+            logger.LogWarning(ex, "CoreML could not run the face models");
+            return null;
+        }
+    }
+
     public Task<IReadOnlyList<DetectedFace>> AnalyzeAsync(RgbFrame frame, CancellationToken cancellationToken)
         => Task.Run(
             () =>

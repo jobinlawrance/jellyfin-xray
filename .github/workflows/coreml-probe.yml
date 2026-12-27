@@ -1,0 +1,44 @@
+# Temporary: measures CoreML against the CPU on GitHub's Mac runner. Not to be merged.
+name: CoreML probe
+on:
+  push:
+    branches: [coreml]
+permissions:
+  contents: read
+env:
+  FILM: https://archive.org/download/night_of_the_living_dead_dvd/Night.mp4
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+jobs:
+  probe:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Clip, portraits, build
+        run: |
+          set -eu
+          brew install --quiet ffmpeg
+          mkdir -p clip cast
+          ffmpeg -loglevel error -ss 1200 -t 180 -i "$FILM" -c copy clip/night.mp4
+          img=https://image.tmdb.org/t/p/w500
+          curl -fsSL -o "cast/01 Judith O'Dea.jpg" $img/cCZfWRio05U5qVbQBfUgncdAMHJ.jpg
+          curl -fsSL -o "cast/02 Duane Jones.jpg" $img/6IKcAo7UwByTM3U8awBBuJlHAQs.jpg
+          curl -fsSL -o "cast/03 Marilyn Eastman.jpg" $img/qQqJ6tUNHHJWTrUJNR3D5xYFf28.jpg
+          curl -fsSL -o "cast/04 Karl Hardman.jpg" $img/vs5xLO71stUS3Cn1UD1EWeGAa7b.jpg
+          dotnet build src/XRay.Cli -c Release -v q
+          sysctl -n machdep.cpu.brand_string hw.ncpu; system_profiler SPDisplaysDataType | head -20
+      - name: Run
+        run: |
+          set -u
+          cli=$(find src/XRay.Cli/bin/Release -name xray -type f -perm +111 | head -1)
+          run() { echo "=== $1"; rm -rf out; XRAY_COREML=$2 $cli clip/night.mp4 cast models out $3 2>&1 | grep -vE "^\s*$" | tail -14; }
+          run "CPU" "" --cpu
+          run "CoreML ALL MLProgram (first, compiles)" ALL,MLProgram ""
+          run "CoreML ALL MLProgram (cached)" ALL,MLProgram ""
+          run "CoreML CPUAndGPU MLProgram" CPUAndGPU,MLProgram ""
+          run "CoreML CPUAndNeuralEngine MLProgram" CPUAndNeuralEngine,MLProgram ""
+          run "CoreML ALL NeuralNetwork" ALL,NeuralNetwork ""

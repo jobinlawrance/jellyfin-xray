@@ -41,7 +41,11 @@ var cast = Directory.GetFiles(args[1])
     .ToList();
 
 var renderNode = useGpu && Directory.Exists("/dev/dri") ? Directory.GetFiles("/dev/dri", "renderD*").Order().FirstOrDefault() : null;
+
+// On a Mac, XRAY_COREML=<units>,<format> chooses how, for example CPUAndGPU,NeuralNetwork.
+var coreml = (useGpu && OperatingSystem.IsMacOS() ? Environment.GetEnvironmentVariable("XRAY_COREML") ?? "ALL,MLProgram" : null)?.Split(',');
 using var analyzer = (renderNode is null ? null : OnnxFaceAnalyzer.TryCreateOnGpu(models, OpenVINOEp.GetLibraryPath(), logger, Environment.ProcessorCount))
+    ?? (coreml is null ? null : OnnxFaceAnalyzer.TryCreateOnCoreML(models, Path.Combine(args[2], "coreml"), logger, Environment.ProcessorCount, coreml[0], coreml[1]))
     ?? new OnnxFaceAnalyzer(models, Environment.ProcessorCount);
 var pipeline = new XRayPipeline(analyzer, new FfmpegOptions { VaapiDevice = renderNode }, logger);
 var started = Stopwatch.GetTimestamp();
