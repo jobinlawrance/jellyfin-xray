@@ -140,15 +140,11 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             return document;
         }
 
+        // Kept if this is cancelled, for the next run to carry on with.
         recording ??= new AudioRecording(AudioFolder(request));
-        try
-        {
-            return await ListenAsync(document, request, recording, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            recording.Clear();
-        }
+        document = await ListenAsync(document, request, recording, cancellationToken).ConfigureAwait(false);
+        recording.Clear();
+        return document;
     }
 
     /// <summary>
