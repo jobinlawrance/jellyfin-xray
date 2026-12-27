@@ -4,6 +4,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.ML.OnnxRuntime;
+using XRay.Core;
 using XRay.Core.Media;
 using XRay.Core.Models;
 using XRay.Core.Voice;
@@ -53,6 +54,12 @@ internal static class VoiceCommand
         clock.Restart();
         var voiceSamples = embedder.Embed(samples, speech, cancellationToken);
         Console.WriteLine($"Voice fingerprints: {voiceSamples.Count} with {model}, in {clock.Elapsed.TotalSeconds:F1} s");
+
+        if (args.Contains("--enroll"))
+        {
+            Enroll(voiceSamples, faces, Option("similarity"));
+            return 0;
+        }
 
         // Several thresholds can be compared in one run; the last one gets the full table and the report.
         var thresholds = (Option("similarity") ?? "0.5").Split(',').Select(t => float.Parse(t, CultureInfo.InvariantCulture)).ToList();
@@ -119,6 +126,59 @@ internal static class VoiceCommand
         }
 
         return 0;
+    }
+
+    /// <summary>Learns voices from the faces and reports how much they name, and whether each half of the title agrees.</summary>
+    private static void Enroll(IReadOnlyList<VoiceSample> samples, XRayDocument faces, string? similarities)
+    {
+        string Name(int? id) => id is { } p ? faces.People[p].Name : "-";
+        var probe = new VoiceEnroller();
+        var onScreen = probe.OnScreen(samples, faces);
+        var voices = probe.Learn(samples, onScreen);
+        Console.WriteLine($"Samples with one named face on screen: {onScreen.Count(o => o.Count == 1)}, with several: {onScreen.Count(o => o.Count > 1)}, with none: {onScreen.Count(o => o.Count == 0)}");
+        foreach (var voice in voices)
+        {
+            var closest = voices.Where(v => v != voice).Select(v => (v.PersonId, Similarity: VectorMath.Dot(v.Embedding, voice.Embedding))).OrderByDescending(x => x.Similarity).FirstOrDefault();
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {Name(voice.PersonId),-22} learned from {voice.Kept} of {voice.Seeds} samples; closest other voice {Name(closest.PersonId)} at {closest.Similarity:F2}"));
+        }
+
+        var half = faces.Duration / 2;
+        var firstIndexes = Enumerable.Range(0, samples.Count).Where(i => samples[i].Time.Start < half).ToList();
+        var secondIndexes = Enumerable.Range(0, samples.Count).Where(i => samples[i].Time.Start >= half).ToList();
+        var fromFirst = probe.Learn(firstIndexes.Select(i => samples[i]).ToList(), firstIndexes.Select(i => onScreen[i]).ToList());
+        var fromSecond = probe.Learn(secondIndexes.Select(i => samples[i]).ToList(), secondIndexes.Select(i => onScreen[i]).ToList());
+        var total = samples.Sum(s => s.Time.Duration);
+        foreach (var threshold in (similarities ?? "0.35,0.4,0.45,0.5,0.55").Split(',').Select(t => float.Parse(t, CultureInfo.InvariantCulture)))
+        {
+            var enroller = new VoiceEnroller { MinSimilarity = threshold };
+            var assigned = enroller.Assign(samples, voices);
+            var named = assigned.Where(a => a.PersonId is not null).ToList();
+            var unseen = assigned.Select((a, i) => (a, i)).Where(x => x.a.PersonId is { } p && !onScreen[x.i].Contains(p)).Sum(x => x.a.Sample.Time.Duration);
+
+            // Each half's voices name the whole title; where both name a sample, they should name the same person.
+            var a1 = enroller.Assign(samples, fromFirst);
+            var a2 = enroller.Assign(samples, fromSecond);
+            int both = 0, same = 0;
+            for (var i = 0; i < samples.Count; i++)
+            {
+                if (a1[i].PersonId is { } x && a2[i].PersonId is { } y)
+                {
+                    both++;
+                    same += x == y ? 1 : 0;
+                }
+            }
+
+            Console.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"similarity {threshold:F2}: named {named.Sum(a => a.Sample.Time.Duration) / total:P0} of speech, {unseen:F0} s of it without that face on screen; halves agree on {same} of {both} samples ({(both > 0 ? same / (double)both : 0):P0})"));
+            if (threshold == 0.45f)
+            {
+                foreach (var person in named.GroupBy(a => a.PersonId!.Value).OrderByDescending(g => g.Count()))
+                {
+                    Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"    {Name(person.Key),-22} {person.Sum(a => a.Sample.Time.Duration),6:F0} s"));
+                }
+            }
+        }
     }
 
     private static async Task WriteReportAsync(string folder, float[] samples, IReadOnlyList<VoiceMatch> matches, XRayDocument faces, CancellationToken cancellationToken)
