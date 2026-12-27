@@ -39,12 +39,19 @@ public sealed class VoiceEmbedder : IDisposable
     /// <summary>Shortest speech worth a fingerprint, in seconds.</summary>
     public double MinLength { get; init; } = 0.8;
 
-    public IReadOnlyList<VoiceSample> Embed(ReadOnlySpan<float> samples, IReadOnlyList<TimeRange> speech, CancellationToken cancellationToken = default)
+    /// <param name="audio">16 kHz mono, 16-bit.</param>
+    /// <param name="pause">Called after each stretch of speech with the time it took, to give way to others.</param>
+    public async Task<IReadOnlyList<VoiceSample>> EmbedAsync(
+        short[] audio,
+        IReadOnlyList<TimeRange> speech,
+        Func<TimeSpan, CancellationToken, Task>? pause = null,
+        CancellationToken cancellationToken = default)
     {
         var results = new List<VoiceSample>();
         foreach (var range in speech)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
             if (range.Duration < MinLength)
             {
                 continue;
@@ -66,8 +73,20 @@ public sealed class VoiceEmbedder : IDisposable
             {
                 var window = new TimeRange(start, Math.Min(range.End, start + Window));
                 var first = (int)(window.Start * AudioReader.SampleRate);
-                var count = Math.Min(samples.Length - first, (int)(window.Duration * AudioReader.SampleRate));
-                results.Add(new VoiceSample(window, EmbedOne(samples.Slice(first, count))));
+                var count = Math.Min(audio.Length - first, (int)(window.Duration * AudioReader.SampleRate));
+                if (count <= 0)
+                {
+                    continue;
+                }
+
+                var samples = new float[count];
+                AudioReader.ToFloat(audio.AsSpan(first, count), samples);
+                results.Add(new VoiceSample(window, EmbedOne(samples)));
+            }
+
+            if (pause is not null)
+            {
+                await pause(System.Diagnostics.Stopwatch.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
             }
         }
 

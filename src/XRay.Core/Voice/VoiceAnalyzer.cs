@@ -33,12 +33,17 @@ public sealed class VoiceAnalyzer : IDisposable
         }
     }
 
-    /// <summary>Voice samples across the audio (16 kHz mono), centred on the title's average.</summary>
-    public IReadOnlyList<VoiceSample> Listen(ReadOnlySpan<float> audio, out double speechSeconds, CancellationToken cancellationToken)
+    /// <summary>Voice samples across the audio, centred on the title's average, and the seconds of speech found.</summary>
+    /// <param name="audio">16 kHz mono, 16-bit.</param>
+    /// <param name="pause">Called now and then with the time worked, to give way to others.</param>
+    public async Task<(IReadOnlyList<VoiceSample> Samples, double Speech)> ListenAsync(
+        short[] audio,
+        Func<TimeSpan, CancellationToken, Task>? pause,
+        CancellationToken cancellationToken)
     {
-        var speech = _detector.Detect(audio, cancellationToken);
-        speechSeconds = speech.Sum(range => range.Duration);
-        return Centre(_embedder.Embed(audio, speech, cancellationToken));
+        var speech = await _detector.DetectAsync(audio, pause, cancellationToken).ConfigureAwait(false);
+        var samples = await _embedder.EmbedAsync(audio, speech, pause, cancellationToken).ConfigureAwait(false);
+        return (Centre(samples), speech.Sum(range => range.Duration));
     }
 
     public void Dispose()

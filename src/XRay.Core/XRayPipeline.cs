@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using XRay.Core.Clustering;
 using XRay.Core.Faces;
@@ -6,6 +7,7 @@ using XRay.Core.Imaging;
 using XRay.Core.Labelling;
 using XRay.Core.Media;
 using XRay.Core.Models;
+using XRay.Core.Voice;
 
 namespace XRay.Core;
 
@@ -28,7 +30,8 @@ public sealed record AnalysisRequest(
     IReadOnlyList<CastMember> Cast,
     IReadOnlyList<TimeRange> Skip,
     string? ProgressPath = null,
-    Func<CastMember, CancellationToken, Task<IReadOnlyList<string>>>? MorePortraits = null);
+    Func<CastMember, CancellationToken, Task<IReadOnlyList<string>>>? MorePortraits = null,
+    AudioTrack? Audio = null);
 
 /// <summary>Lets the host slow the pipeline down while the server is busy.</summary>
 public interface IWorkThrottle
@@ -72,6 +75,12 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
     /// <summary>Faces whose raw vector is shorter than this are too unclear to identify anyone.</summary>
     public float MinFaceQuality { get; init; } = 10;
 
+    /// <summary>
+    /// Listens for voices too (beta) when set and the request names an audio track. The audio is read in the same
+    /// run as the video.
+    /// </summary>
+    public VoiceAnalyzer? Voices { get; init; }
+
     /// <summary>Watches the video, looking at a frame every few seconds.</summary>
     public async Task<XRayDocument> AnalyzeAsync(
         AnalysisRequest request,
@@ -90,16 +99,33 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             logger.LogInformation("{Path}: carrying on from {Time:F0} s", request.MediaPath, log.Frames[^1].Time);
         }
 
-        try
+        var recording = Voices is not null && request.Audio is not null ? new AudioRecording(AudioFolder(request)) : null;
+        if (log.Frames.Count == 0)
         {
-            await WatchAsync(ffmpeg, request, log, video.Duration, width, height, progress, cancellationToken).ConfigureAwait(false);
+            recording?.Clear();
         }
-        catch (InvalidDataException ex) when (ffmpeg.VaapiDevice is not null)
+
+        var decoder = ffmpeg;
+        while (true)
         {
-            // Not every GPU decodes every codec, and rotated video needs a software filter.
-            logger.LogWarning("{Path}: GPU decoding failed, carrying on with the CPU. {Error}", request.MediaPath, ex.Message);
-            await WatchAsync(ffmpeg with { VaapiDevice = null }, request, log, video.Duration, width, height, progress, cancellationToken)
-                .ConfigureAwait(false);
+            try
+            {
+                await WatchAsync(decoder, request, log, video.Duration, width, height, progress, recording, cancellationToken).ConfigureAwait(false);
+                break;
+            }
+            catch (InvalidDataException ex) when (decoder.VaapiDevice is not null)
+            {
+                // Not every GPU decodes every codec, and rotated video needs a software filter.
+                logger.LogWarning("{Path}: GPU decoding failed, carrying on with the CPU. {Error}", request.MediaPath, ex.Message);
+                decoder = decoder with { VaapiDevice = null };
+            }
+            catch (InvalidDataException ex) when (recording is not null)
+            {
+                // Damaged audio must not stop the faces; the voices get another try on their own afterwards.
+                logger.LogWarning("{Path}: reading the audio with the video failed, carrying on without it. {Error}", request.MediaPath, ex.Message);
+                recording.Clear();
+                recording = null;
+            }
         }
 
         logger.LogInformation(
@@ -108,7 +134,92 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             log.Frames.Count,
             Stopwatch.GetElapsedTime(started).TotalSeconds);
         progress?.Report(1);
-        return await ConcludeAsync(request, media, video.Duration, log.Frames, references, width, height, cancellationToken).ConfigureAwait(false);
+        var document = await ConcludeAsync(request, media, video.Duration, log.Frames, references, width, height, cancellationToken).ConfigureAwait(false);
+        if (Voices is null || request.Audio is null)
+        {
+            return document;
+        }
+
+        recording ??= new AudioRecording(AudioFolder(request));
+        try
+        {
+            return await ListenAsync(document, request, recording, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            recording.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Adds voices (beta) to a full result made without them, reading only the audio. Returns the document unchanged
+    /// if voices are off or the request names no audio track.
+    /// </summary>
+    public async Task<XRayDocument> AddVoicesAsync(XRayDocument document, AnalysisRequest request, CancellationToken cancellationToken)
+    {
+        if (Voices is null || request.Audio is null)
+        {
+            return document;
+        }
+
+        var recording = new AudioRecording(AudioFolder(request));
+        recording.Clear();
+        try
+        {
+            return await ListenAsync(document, request, recording, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            recording.Clear();
+        }
+    }
+
+    private static string AudioFolder(AnalysisRequest request)
+        => request.ProgressPath is { } progress
+            ? progress + ".audio"
+            : Path.Combine(Path.GetTempPath(), "xray-audio-" + MediaFingerprint.Of(request.MediaPath).GetHashCode().ToString("x8", CultureInfo.InvariantCulture));
+
+    /// <summary>
+    /// Names voices from the faces in <paramref name="document"/>. Uses the audio recorded with the video if it covers
+    /// the title, else reads it now. Failing leaves the faces as they were.
+    /// </summary>
+    private async Task<XRayDocument> ListenAsync(XRayDocument document, AnalysisRequest request, AudioRecording recording, CancellationToken cancellationToken)
+    {
+        var voices = Voices!;
+        var track = request.Audio!;
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            // Covered unless the earlier part of a resumed analysis ran without voices, or the audio failed.
+            var audio = recording.Recorded >= document.Duration * 0.9
+                ? await recording.AssembleAsync(document.Duration, cancellationToken).ConfigureAwait(false)
+                : null;
+            if (audio is null)
+            {
+                logger.LogInformation("{Path}: reading audio track {Track} for voices", request.MediaPath, track.Index);
+                audio = await AudioReader.ReadAsync(ffmpeg, request.MediaPath, track, cancellationToken).ConfigureAwait(false);
+            }
+
+            Func<TimeSpan, CancellationToken, Task>? pause = throttle is null ? null : throttle.PauseAsync;
+            var (samples, speech) = await voices.ListenAsync(audio, pause, cancellationToken).ConfigureAwait(false);
+
+            // Intros and recaps are skipped for faces, so their songs and narrators teach nobody's voice either.
+            samples = samples.Where(sample => !request.Skip.Any(range => range.Contains(sample.Time.Start))).ToList();
+            var result = new VoiceMatcher().Match(samples, document, track.Index, track.Language, speech);
+            logger.LogInformation(
+                "{Path}: {Speech:F0} s of speech, {Voices} voices learned, {Named:F0} s named, in {Seconds:F1} s",
+                request.MediaPath,
+                speech,
+                result.People.Count,
+                result.Segments.Where(s => s.PersonId is not null).Sum(s => s.End - s.Start),
+                Stopwatch.GetElapsedTime(started).TotalSeconds);
+            return document with { Voices = result };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "{Path}: listening for voices failed; the faces are kept", request.MediaPath);
+            return document;
+        }
     }
 
     /// <summary>Makes a rough result from small pictures that already exist, without reading the video.</summary>
@@ -271,6 +382,7 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
         int width,
         int height,
         IProgress<double>? progress,
+        AudioRecording? recording,
         CancellationToken cancellationToken)
     {
         var reader = new FrameReader(decoder);
@@ -281,7 +393,8 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             return;
         }
 
-        await foreach (var frame in reader.ReadAsync(request.MediaPath, choice, start, width, height, cancellationToken).ConfigureAwait(false))
+        var audio = recording is not null && request.Audio is { } track ? (track, recording.PartFrom(start)) : ((AudioTrack, string)?)null;
+        await foreach (var frame in reader.ReadAsync(request.MediaPath, choice, start, width, height, cancellationToken, audio).ConfigureAwait(false))
         {
             // Seeking is not exact in every format.
             if (log.Frames.Count > 0 && frame.Time <= log.Frames[^1].Time)

@@ -29,31 +29,36 @@ public sealed class SpeechDetector : IDisposable
     public double MinSilence { get; init; } = 0.3;
 
     /// <summary>Stretches of speech, in seconds.</summary>
-    public IReadOnlyList<TimeRange> Detect(ReadOnlySpan<float> samples, CancellationToken cancellationToken = default)
+    /// <param name="audio">16 kHz mono, 16-bit.</param>
+    /// <param name="pause">Called about once a second of work with the time it took, to give way to others.</param>
+    public async Task<IReadOnlyList<TimeRange>> DetectAsync(short[] audio, Func<TimeSpan, CancellationToken, Task>? pause = null, CancellationToken cancellationToken = default)
     {
+        var worked = System.Diagnostics.Stopwatch.StartNew();
         var state = new DenseTensor<float>([2, 1, 128]);
         var rate = new DenseTensor<long>(new[] { (long)AudioReader.SampleRate }, []);
         var input = new DenseTensor<float>([1, Context + Chunk]);
-        var buffer = input.Buffer.Span;
         var ranges = new List<TimeRange>();
         double? start = null;
         double lastSpeech = 0;
         var off = Threshold - 0.15f;
-        for (var offset = 0; offset + Chunk <= samples.Length; offset += Chunk)
+        for (var offset = 0; offset + Chunk <= audio.Length; offset += Chunk)
         {
-            if ((offset & 0xFFFFF) == 0)
+            if (worked.ElapsedMilliseconds >= 1000)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (pause is not null)
+                {
+                    await pause(worked.Elapsed, cancellationToken).ConfigureAwait(false);
+                }
+
+                worked.Restart();
             }
 
+            var buffer = input.Buffer.Span;
             // Each chunk is fed with the end of the one before it.
+            var from = Math.Max(0, offset - Context);
             buffer[..Context].Clear();
-            if (offset >= Context)
-            {
-                samples.Slice(offset - Context, Context).CopyTo(buffer);
-            }
-
-            samples.Slice(offset, Chunk).CopyTo(buffer[Context..]);
+            AudioReader.ToFloat(audio.AsSpan(from, offset + Chunk - from), buffer[(Context - (offset - from))..]);
             using var results = _session.Run(
             [
                 NamedOnnxValue.CreateFromTensor("input", input),

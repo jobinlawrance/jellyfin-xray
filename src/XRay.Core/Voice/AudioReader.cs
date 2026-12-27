@@ -59,24 +59,38 @@ public static class AudioReader
     }
 
     /// <summary>Decodes a whole track into memory: about 230 MB for a two-hour film.</summary>
-    public static async Task<float[]> ReadAsync(FfmpegOptions options, string mediaPath, AudioTrack track, CancellationToken cancellationToken)
+    public static async Task<short[]> ReadAsync(FfmpegOptions options, string mediaPath, AudioTrack track, CancellationToken cancellationToken)
     {
-        var filter = HasCentre(track)
-            ? "pan=mono|c0=FC"
-            : "pan=mono|c0=0.5*c0+0.5*c1";
-        if (track.Channels == 1)
-        {
-            filter = "anull";
-        }
-
-        await using var process = FfmpegProcess.Start(
-            options.FfmpegPath,
-            ["-hide_banner", "-nostdin", "-v", "error", "-i", "file:" + mediaPath, "-map", "0:a:" + track.Index.ToString(CultureInfo.InvariantCulture),
-             "-vn", "-sn", "-dn", "-af", filter + ",aresample=" + SampleRate.ToString(CultureInfo.InvariantCulture), "-ac", "1", "-f", "f32le", "-"]);
+        List<string> arguments = ["-hide_banner", "-nostdin", "-v", "error", "-i", "file:" + mediaPath];
+        arguments.AddRange(OutputArguments(track));
+        arguments.Add("-");
+        await using var process = FfmpegProcess.Start(options.FfmpegPath, arguments);
         using var bytes = new MemoryStream();
         await process.Binary.CopyToAsync(bytes, cancellationToken).ConfigureAwait(false);
         await process.EnsureSuccessAsync(cancellationToken).ConfigureAwait(false);
-        return MemoryMarshal.Cast<byte, float>(bytes.GetBuffer().AsSpan(0, (int)bytes.Length)).ToArray();
+        return MemoryMarshal.Cast<byte, short>(bytes.GetBuffer().AsSpan(0, (int)bytes.Length & ~1)).ToArray();
+    }
+
+    /// <summary>
+    /// ffmpeg output options turning <paramref name="track"/> into speech-ready audio, raw 16-bit; the output's name
+    /// follows them. Also used as a second output of the run that reads the video.
+    /// </summary>
+    public static IReadOnlyList<string> OutputArguments(AudioTrack track)
+    {
+        var filter = track.Channels == 1 ? "anull"
+            : HasCentre(track) ? "pan=mono|c0=FC"
+            : "pan=mono|c0=0.5*c0+0.5*c1";
+        return ["-map", "0:a:" + track.Index.ToString(CultureInfo.InvariantCulture), "-vn", "-sn", "-dn",
+            "-af", filter + ",aresample=" + SampleRate.ToString(CultureInfo.InvariantCulture), "-ac", "1", "-f", "s16le"];
+    }
+
+    /// <summary>16-bit samples as floats from -1 to 1.</summary>
+    public static void ToFloat(ReadOnlySpan<short> samples, Span<float> into)
+    {
+        for (var i = 0; i < samples.Length; i++)
+        {
+            into[i] = samples[i] / 32768f;
+        }
     }
 
     private static bool HasCentre(AudioTrack track)

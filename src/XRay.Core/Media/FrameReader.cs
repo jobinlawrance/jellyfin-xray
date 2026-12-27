@@ -67,12 +67,14 @@ public sealed class FrameReader(FfmpegOptions options)
         double start,
         int width,
         int height,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+        [EnumeratorCancellation] CancellationToken cancellationToken,
+        (XRay.Core.Voice.AudioTrack Track, string Path)? audio = null)
     {
         List<string> input = [];
         if (choice == FrameChoice.Keyframes)
         {
-            input.AddRange(["-skip_frame", "nokey"]);
+            // Only the video's: audio must be decoded whole.
+            input.AddRange(["-skip_frame:v", "nokey"]);
         }
 
         if (start > 0)
@@ -93,6 +95,13 @@ public sealed class FrameReader(FfmpegOptions options)
         // Raw video carries no times, so ffmpeg writes each frame's separately.
         arguments.AddRange(["-stats_enc_pre", "pipe:2", "-stats_enc_pre_fmt", TimePrefix + "{t}"]);
         arguments.AddRange(["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]);
+
+        // The audio, for voices, is a second output of the same run, so the file is read once.
+        if (audio is { } sound)
+        {
+            arguments.AddRange(XRay.Core.Voice.AudioReader.OutputArguments(sound.Track));
+            arguments.AddRange(["-y", "file:" + sound.Path]);
+        }
 
         var times = Channel.CreateUnbounded<double>();
         await using var process = FfmpegProcess.Start(options.FfmpegPath, arguments, line => TakeTime(line, times.Writer), () => times.Writer.TryComplete());
