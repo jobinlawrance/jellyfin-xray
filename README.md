@@ -34,7 +34,7 @@ X-Ray to another app, see [Use it in your own app](#use-it-in-your-own-app).
 ## Install the plugin
 
 Needs Jellyfin 12.4 or 10.11.11 (or newer) on Linux (64-bit Intel/AMD or ARM64), Windows (64-bit Intel/AMD) or a Mac
-with Apple silicon. ARM64, Macs and Windows are new and recognise faces on the CPU only, see
+with Apple silicon. ARM64 Linux and Windows are new and recognise faces on the CPU only, see
 [Graphics cards](#graphics-cards). On those, the first run downloads the library that runs the face models (7 to 13 MB);
 the plugin carries only the one for 64-bit Intel/AMD Linux, to stay small. Jellyfin 12.0 to 12.3 are offered the build
 for 10.11 instead, which should work but is not tested there: update Jellyfin to 12.4 to get the one made for 12.
@@ -95,12 +95,12 @@ not endorsed or certified by TMDB.
 | Intel (Linux) | GPU | GPU |
 | AMD (Linux) | GPU (tested on a Radeon RX 6750 XT) | CPU |
 | NVIDIA (Linux) | CPU | GPU, new and untested on a real card |
-| Apple silicon (Mac) | CPU; the GPU is planned ([#25](https://github.com/jobinlawrance/jellyfin-xray/issues/25)) | CPU; the GPU and Neural Engine are planned ([#25](https://github.com/jobinlawrance/jellyfin-xray/issues/25)) |
+| Apple silicon (Mac) | CPU; the GPU is planned ([#25](https://github.com/jobinlawrance/jellyfin-xray/issues/25)) | GPU and Neural Engine through CoreML: 1.8 times as fast as the CPU on an M1 Pro |
 | Rockchip RK3588, RK3568 (Linux) | CPU; the video engine (RKMPP) is planned ([#28](https://github.com/jobinlawrance/jellyfin-xray/issues/28)) | CPU |
 
 X-Ray works without a GPU, only slower. Whatever the GPU can't do runs on the CPU, as does everything on other ARM boards
-(such as a Raspberry Pi) and on Windows for now. Apple's GPU will need Jellyfin installed on the Mac itself: Docker on a
-Mac has no GPU.
+(such as a Raspberry Pi) and on Windows for now. Apple's GPU needs Jellyfin installed on the Mac itself: Docker on a Mac
+has no GPU.
 
 **NVIDIA** needs driver 580 or newer (for CUDA 13) and a card CUDA 13 supports (Turing or newer: GeForce GTX 16 and RTX 20
 series onward). The first time, X-Ray downloads ONNX Runtime's CUDA build and NVIDIA's CUDA, cuBLAS and cuDNN libraries from
