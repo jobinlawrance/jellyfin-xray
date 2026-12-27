@@ -11,6 +11,17 @@ using XRay.Core.Media;
 using XRay.Core.Models;
 
 // Development tool: runs the pipeline on one file without a Jellyfin server.
+if (args.Length > 0 && args[0] == "voice")
+{
+    using var voiceCancellation = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, e) =>
+    {
+        e.Cancel = true;
+        voiceCancellation.Cancel();
+    };
+    return await VoiceCommand.RunAsync(args[1..], voiceCancellation.Token);
+}
+
 var useGpu = !args.Contains("--cpu");
 args = args.Where(arg => arg != "--cpu").ToArray();
 var trickplay = args.FirstOrDefault(arg => arg.StartsWith("--trickplay=", StringComparison.Ordinal))?["--trickplay=".Length..];
