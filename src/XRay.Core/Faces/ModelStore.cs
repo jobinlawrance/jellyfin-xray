@@ -7,8 +7,8 @@ namespace XRay.Core.Faces;
 public sealed record ModelPaths(string Detector, string Embedder);
 
 /// <summary>
-/// Downloads InsightFace's <c>buffalo_l</c> models on first use. Their licence is non-commercial, so they are
-/// never bundled.
+/// Downloads InsightFace's <c>buffalo_l</c> models on first use. Their licence is for non-commercial research only, so they
+/// are never bundled.
 /// </summary>
 public sealed class ModelStore(string directory, HttpClient http, ILogger logger, IProgress<DownloadProgress>? progress = null)
 {
