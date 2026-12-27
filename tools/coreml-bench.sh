@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Times face recognition on this Mac: on the CPU, then through CoreML (GPU and Neural Engine).
+# Temporary, for issue #25. Everything goes in ~/xray-coreml-test; delete that folder afterwards.
+set -euo pipefail
+
+[ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ] || { echo "This needs a Mac with Apple silicon."; exit 1; }
+
+dir="$HOME/xray-coreml-test"
+mkdir -p "$dir/cast"
+cd "$dir"
+release=https://github.com/jobinlawrance/jellyfin-xray/releases/download/coreml-probe
+film=https://archive.org/download/night_of_the_living_dead_dvd/Night.mp4
+img=https://image.tmdb.org/t/p/w500
+
+echo "== X-Ray's command-line tool (about 40 MB)"
+curl -fL# -o xray-cli.tar.gz "$release/xray-cli-osx-arm64.tar.gz"
+rm -rf xray-cli && tar -xzf xray-cli.tar.gz
+
+if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
+  echo "== Using your ffmpeg: $(command -v ffmpeg)"
+else
+  echo "== Jellyfin's ffmpeg for Macs (31 MB)"
+  curl -fL# -o ffmpeg.tar.xz \
+    https://repo.jellyfin.org/files/ffmpeg/macos/latest-7.x/arm64/jellyfin-ffmpeg_7.1.4-3_portable_macarm64-gpl.tar.xz
+  echo "99d689816a41075574928a0b3059101fd454fc58f465c99105a73b5c415ac86d  ffmpeg.tar.xz" | shasum -a 256 -c -
+  mkdir -p ffmpeg && tar -xJf ffmpeg.tar.xz -C ffmpeg
+  export PATH="$dir/ffmpeg:$PATH"
+fi
+
+if [ ! -s clip.mp4 ]; then
+  echo "== Ten minutes of Night of the Living Dead (public domain, about 60 MB)"
+  ffmpeg -loglevel error -ss 1200 -t 600 -i "$film" -c copy clip.mp4
+fi
+for person in "01 Judith O'Dea:cCZfWRio05U5qVbQBfUgncdAMHJ" "02 Duane Jones:6IKcAo7UwByTM3U8awBBuJlHAQs" \
+  "03 Marilyn Eastman:qQqJ6tUNHHJWTrUJNR3D5xYFf28" "04 Karl Hardman:vs5xLO71stUS3Cn1UD1EWeGAa7b"; do
+  [ -s "cast/${person%%:*}.jpg" ] || curl -fsSL -o "cast/${person%%:*}.jpg" "$img/${person##*:}.jpg"
+done
+
+results="$dir/results.txt"
+{
+  echo "X-Ray CoreML test, $(date -u +%Y-%m-%dT%H:%MZ)"
+  echo "$(sysctl -n machdep.cpu.brand_string), $(sysctl -n hw.ncpu) cores, $(($(sysctl -n hw.memsize) / 1073741824)) GB, macOS $(sw_vers -productVersion)"
+} > "$results"
+
+run() {
+  echo "== $1"
+  rm -rf out
+  if XRAY_COREML="$2" ./xray-cli/xray clip.mp4 cast models out ${3:+"$3"} > log.txt 2>&1; then
+    {
+      echo "--- $1"
+      grep -E "Recognising faces|frames watched|clusters|Analysed in" log.txt | sed -E 's/^\[[0-9:]+\] Information: //'
+      grep -E "^#[0-9]+ +[A-Z]" log.txt | head -4
+    } | tee -a "$results"
+  else
+    { echo "--- $1: failed"; grep -vE "^\s+at |^---" log.txt | tail -5; } | tee -a "$results"
+  fi
+}
+
+# The first run downloads the face models (about 280 MB) into ~/xray-coreml-test/models.
+run "CPU" "" --cpu
+run "CoreML, all units (first run compiles the models)" ALL,MLProgram ""
+run "CoreML, all units" ALL,MLProgram ""
+run "CoreML, CPU and GPU" CPUAndGPU,MLProgram ""
+run "CoreML, CPU and Neural Engine" CPUAndNeuralEngine,MLProgram ""
+run "CPU again" "" --cpu
+
+echo
+echo "Done. Please paste everything in $results"
