@@ -29,6 +29,11 @@ public sealed class OnnxFaceAnalyzer : IFaceAnalyzer
         OrtEnv.Instance().DisableTelemetryEvents();
     }
 
+    /// <summary>Does nothing but make sure telemetry is off, for other code about to use ONNX Runtime first.</summary>
+    internal static void TurnOffTelemetry()
+    {
+    }
+
     /// <param name="models">Verified model files.</param>
     /// <param name="threads">Inference threads; 0 uses half the machine's cores.</param>
     public OnnxFaceAnalyzer(ModelPaths models, int threads = 0)
