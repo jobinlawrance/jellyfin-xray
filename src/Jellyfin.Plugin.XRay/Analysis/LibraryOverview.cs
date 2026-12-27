@@ -28,7 +28,14 @@ public sealed record TitleOverview(
     bool ReadOnlyMedia,
     TitleMode Mode = TitleMode.Full,
     string? Rule = null,
-    int? Named = null);
+    int? Named = null,
+    TitleVoices? Voices = null);
+
+/// <summary>What voice matching (beta) made of a title.</summary>
+/// <param name="People">Whose voices were learned.</param>
+/// <param name="Speech">Seconds of speech found.</param>
+/// <param name="Named">Seconds of it said by someone recognised.</param>
+public sealed record TitleVoices(int People, double Speech, double Named);
 
 /// <summary>Says which titles in the chosen libraries have X-Ray data, going by what is saved.</summary>
 public class LibraryOverview(AnalysisQueue queue, ResultStore store, ILibraryManager libraryManager)
@@ -52,7 +59,8 @@ public class LibraryOverview(AnalysisQueue queue, ResultStore store, ILibraryMan
                 await store.IsAwayFromMediaAsync(item, cancellationToken).ConfigureAwait(false),
                 decision.Mode,
                 decision.Rule,
-                result?.NamedPeople(settings.MinConfidence)));
+                result?.NamedPeople(settings.MinConfidence),
+                result?.Voices is { } heard ? new TitleVoices(heard.People.Count, heard.Speech, heard.NamedSpeech) : null));
         }
 
         return titles;

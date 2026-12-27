@@ -15,6 +15,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>What analysis does while someone is watching: pause by default, so playback and transcoding come first.</summary>
     public WatchingMode WhileWatching { get; set; } = WatchingMode.Pause;
 
+    /// <summary>
+    /// Beta: learn each actor's voice from the faces and keep people listed while they talk off screen. Off by default
+    /// until tested on more titles.
+    /// </summary>
+    public bool UseVoices { get; set; }
+
     /// <summary>The admin's TMDB key, for more portraits. Empty to use the TMDb plugin's, if it has one.</summary>
     public string TmdbKey { get; set; } = string.Empty;
 

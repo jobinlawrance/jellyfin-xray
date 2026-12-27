@@ -75,7 +75,7 @@ if (addVoicesTo is not null)
 else
 {
     document = trickplay is null
-        ? await pipeline.AnalyzeAsync(request, null, cancellation.Token)
+        ? await pipeline.AddVoicesAsync(await pipeline.AnalyzeAsync(request, null, cancellation.Token), request, cancellation.Token)
         : await pipeline.PreviewAsync(request, ReadTrickplay(trickplay), null, cancellation.Token);
 }
 

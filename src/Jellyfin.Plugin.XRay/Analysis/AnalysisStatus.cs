@@ -15,7 +15,10 @@ public enum AnalysisStage
 
     /// <summary>Making rough results from trickplay images.</summary>
     Previewing,
-    RecognisingFaces
+    RecognisingFaces,
+
+    /// <summary>Learning voices (beta) in titles whose faces are done.</summary>
+    ListeningForVoices
 }
 
 public enum TitleOutcome

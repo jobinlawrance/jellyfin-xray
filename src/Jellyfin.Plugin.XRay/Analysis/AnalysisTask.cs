@@ -13,6 +13,7 @@ using XRay.Core.Faces;
 using XRay.Core.Media;
 using XRay.Core.Models;
 using XRay.Core.Selection;
+using XRay.Core.Voice;
 
 namespace Jellyfin.Plugin.XRay.Analysis;
 
@@ -36,6 +37,7 @@ public class AnalysisTask(
     // Time a quick result takes compared with a full one, for the progress bar.
     private const double PreviewCost = 0.15;
     private const double RenameCost = 0.05;
+    private const double ListenCost = 0.1;
 
     public string Name => "Analyse titles for X-Ray";
 
@@ -68,12 +70,13 @@ public class AnalysisTask(
         var settings = Plugin.Settings;
         var titles = new List<Video>();
         var grown = new List<Video>();
+        var listens = new List<Video>();
         var previews = new List<(Video Item, ThumbnailSheets Thumbnails)>();
         var rules = settings.Rules();
         var leftOut = new Dictionary<string, int>();
         foreach (var item in queue.Titles(settings.LibraryIds))
         {
-            // Voice only means nothing yet: voice matching isn't built.
+            // Voice only means nothing yet: voices are learned from faces, so a title without faces has none to learn.
             if (queue.Decide(item, rules) is { Mode: not TitleMode.Full } decision)
             {
                 leftOut[decision.Rule!] = leftOut.GetValueOrDefault(decision.Rule!) + 1;
@@ -87,6 +90,10 @@ public class AnalysisTask(
                 {
                     grown.Add(item);
                 }
+                else if (settings.UseVoices && result.Voices is null)
+                {
+                    listens.Add(item);
+                }
 
                 continue;
             }
@@ -98,7 +105,7 @@ public class AnalysisTask(
             }
         }
 
-        store.DeleteProgressExcept(titles);
+        store.DeleteProgressExcept(titles.Concat(listens).Concat(grown));
         logger.LogInformation("{Count} titles to analyse, {Previews} of them with trickplay images for a quick result first", titles.Count, previews.Count);
         foreach (var (rule, count) in leftOut)
         {
@@ -106,7 +113,14 @@ public class AnalysisTask(
         }
 
         var renames = await FindRenamesAsync(grown, cancellationToken).ConfigureAwait(false);
-        if (titles.Count == 0 && renames.Count == 0)
+
+        // New names mean new voices.
+        if (settings.UseVoices)
+        {
+            listens.AddRange(renames);
+        }
+
+        if (titles.Count == 0 && renames.Count == 0 && listens.Count == 0)
         {
             return;
         }
@@ -116,10 +130,11 @@ public class AnalysisTask(
         using var analyzer = await CreateAnalyzerAsync(settings, renderNode, cancellationToken).ConfigureAwait(false);
         var ffmpeg = new FfmpegOptions { FfmpegPath = encoder.EncoderPath, FfprobePath = encoder.ProbePath, VaapiDevice = renderNode };
         var portraits = CreatePortraits(settings);
-        var pipeline = new XRayPipeline(analyzer, ffmpeg, logger, throttle);
+        using var voices = settings.UseVoices ? await CreateVoicesAsync(cancellationToken).ConfigureAwait(false) : null;
+        var pipeline = new XRayPipeline(analyzer, ffmpeg, logger, throttle) { Voices = voices };
 
         // Seconds each, and they improve titles that people may already be watching, so these go first.
-        var work = (renames.Count * RenameCost) + (previews.Count * PreviewCost) + titles.Count;
+        var work = (renames.Count * RenameCost) + (previews.Count * PreviewCost) + titles.Count + (voices is null ? 0 : listens.Count * ListenCost);
         var renameShare = renames.Count * RenameCost / work;
         await RunPassAsync(
             AnalysisStage.UpdatingNames,
@@ -137,15 +152,28 @@ public class AnalysisTask(
                 previews[i].Item,
                 request => pipeline.PreviewAsync(request, previews[i].Thumbnails, report, cancellationToken),
                 null,
+                null,
                 cancellationToken),
             analyzer,
             value => progress.Report(100 * (renameShare + (previewShare * value)))).ConfigureAwait(false);
+        var faceShare = titles.Count / work;
         await RunPassAsync(
             AnalysisStage.RecognisingFaces,
             titles,
-            (i, report) => AnalyzeAsync(titles[i], request => pipeline.AnalyzeAsync(request, report, cancellationToken), portraits, cancellationToken),
+            (i, report) => AnalyzeAsync(titles[i], request => pipeline.AnalyzeAsync(request, report, cancellationToken), portraits, voices is null ? null : pipeline, cancellationToken),
             analyzer,
-            value => progress.Report(100 * (1 - ((1 - value) * titles.Count / work)))).ConfigureAwait(false);
+            value => progress.Report(100 * (renameShare + previewShare + (faceShare * value)))).ConfigureAwait(false);
+
+        // Titles whose faces were done before voices were turned on, or before their names changed.
+        if (voices is not null)
+        {
+            await RunPassAsync(
+                AnalysisStage.ListeningForVoices,
+                listens,
+                (i, _) => ListenAsync(listens[i], pipeline, cancellationToken),
+                analyzer,
+                value => progress.Report(100 * (1 - ((1 - value) * listens.Count * ListenCost / work)))).ConfigureAwait(false);
+        }
     }
 
     private async Task RunPassAsync(
@@ -179,6 +207,7 @@ public class AnalysisTask(
         Video item,
         Func<AnalysisRequest, Task<XRayDocument>> analyze,
         TmdbPortraits? portraits,
+        XRayPipeline? listener,
         CancellationToken cancellationToken)
     {
         try
@@ -191,19 +220,27 @@ public class AnalysisTask(
             }
 
             var skip = await skipFinder.FindAsync(item).ConfigureAwait(false);
-            var document = await analyze(new AnalysisRequest(
+            var request = new AnalysisRequest(
                 item.Path,
                 cast,
                 skip,
                 store.ProgressPath(item),
-                portraits is null ? null : (member, token) => FindMoreAsync(portraits, member, token))).ConfigureAwait(false);
+                portraits is null ? null : (member, token) => FindMoreAsync(portraits, member, token),
+                listener is null ? null : await AudioOfAsync(item, cancellationToken).ConfigureAwait(false));
+            var document = await analyze(request).ConfigureAwait(false);
             if (document.Preview)
             {
                 await store.SaveAsync(item, document, cancellationToken).ConfigureAwait(false);
+                return TitleOutcome.Finished;
             }
-            else
+
+            await corrections.SaveNewAsync(item, document, cancellationToken).ConfigureAwait(false);
+
+            // Voices are learned from the faces with kept fixes applied, so from the saved result.
+            if (listener is not null && await store.LoadAsync(item, cancellationToken).ConfigureAwait(false) is { Preview: false } saved)
             {
-                await corrections.SaveNewAsync(item, document, cancellationToken).ConfigureAwait(false);
+                await SaveVoicesAsync(item, saved, await listener.AddVoicesAsync(saved, request, cancellationToken).ConfigureAwait(false), cancellationToken)
+                    .ConfigureAwait(false);
             }
 
             return TitleOutcome.Finished;
@@ -213,6 +250,87 @@ public class AnalysisTask(
             // One bad file must not stop the rest of the library.
             logger.LogError(ex, "Could not analyse {Path}", item.Path);
             return TitleOutcome.Failed;
+        }
+    }
+
+    /// <summary>Adds voices to a title whose faces are already done.</summary>
+    private async Task<TitleOutcome> ListenAsync(Video item, XRayPipeline pipeline, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await store.LoadAsync(item, cancellationToken).ConfigureAwait(false) is not { Preview: false, Voices: null } document)
+            {
+                return TitleOutcome.Skipped;
+            }
+
+            var request = new AnalysisRequest(
+                item.Path,
+                [],
+                await skipFinder.FindAsync(item).ConfigureAwait(false),
+                store.ProgressPath(item),
+                Audio: await AudioOfAsync(item, cancellationToken).ConfigureAwait(false));
+            var heard = await pipeline.AddVoicesAsync(document, request, cancellationToken).ConfigureAwait(false);
+            return await SaveVoicesAsync(item, document, heard, cancellationToken).ConfigureAwait(false) ? TitleOutcome.Finished : TitleOutcome.Failed;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Could not listen for voices in {Path}", item.Path);
+            return TitleOutcome.Failed;
+        }
+    }
+
+    private async Task<bool> SaveVoicesAsync(Video item, XRayDocument learnedFrom, XRayDocument heard, CancellationToken cancellationToken)
+    {
+        if (heard.Voices is not { } voices)
+        {
+            return false;
+        }
+
+        if (!await corrections.SaveVoicesAsync(item, learnedFrom, voices, cancellationToken).ConfigureAwait(false))
+        {
+            logger.LogInformation("{Name} changed while listening for voices; they are learned again at the next run", item.Name);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>The audio track in the title's original language when Jellyfin knows it, else the file's choice.</summary>
+    private async Task<AudioTrack?> AudioOfAsync(Video item, CancellationToken cancellationToken)
+    {
+        var ffmpeg = new FfmpegOptions { FfmpegPath = encoder.EncoderPath, FfprobePath = encoder.ProbePath };
+#if NET10_0_OR_GREATER
+        var language = libraryManager.MainVersionOf(item).GetInheritedOriginalLanguage();
+#else
+        string? language = null;
+#endif
+        try
+        {
+            var tracks = await AudioReader.ListTracksAsync(ffmpeg, item.Path, cancellationToken).ConfigureAwait(false);
+            return AudioReader.Choose(tracks, string.IsNullOrEmpty(language) ? null : language);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException)
+        {
+            logger.LogWarning("Could not list the audio tracks of {Path}: {Error}", item.Path, ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Returns null, leaving voices out of this run, if their models cannot be had.</summary>
+    private async Task<VoiceAnalyzer?> CreateVoicesAsync(CancellationToken cancellationToken)
+    {
+        var folder = Path.Combine(serverConfiguration.ApplicationPaths.DataPath, "xray", "models", "voice");
+        var http = httpClientFactory.CreateClient(NamedClient.Default);
+        http.Timeout = Timeout.InfiniteTimeSpan;
+        try
+        {
+            var models = await new VoiceModelStore(folder, http, logger, new DownloadReporter(status)).EnsureAsync(cancellationToken).ConfigureAwait(false);
+            return new VoiceAnalyzer(models);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
+        {
+            logger.LogError(ex, "The voice models could not be loaded, so voices are left out of this run");
+            return null;
         }
     }
 

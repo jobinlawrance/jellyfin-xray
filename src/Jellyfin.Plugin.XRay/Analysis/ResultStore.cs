@@ -3,6 +3,7 @@ using System.Text.Json;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Entities;
 using Microsoft.Extensions.Logging;
+using XRay.Core;
 using XRay.Core.Models;
 
 namespace Jellyfin.Plugin.XRay.Analysis;
@@ -61,9 +62,16 @@ public class ResultStore(IApplicationPaths paths, ILogger<ResultStore> logger)
             return;
         }
 
-        foreach (var path in Directory.GetFiles(ProgressFolder, "*.bin").Except(items.Select(ProgressPath)))
+        var kept = items.Select(ProgressPath).ToList();
+        foreach (var path in Directory.GetFiles(ProgressFolder, "*.bin").Except(kept))
         {
             File.Delete(path);
+        }
+
+        // Audio recorded for voices.
+        foreach (var path in Directory.GetDirectories(ProgressFolder, "*.bin.audio").Except(kept.Select(p => XRayPipeline.AudioFolderOf(p)!)))
+        {
+            Directory.Delete(path, recursive: true);
         }
     }
 

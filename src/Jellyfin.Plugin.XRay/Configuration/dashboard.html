@@ -73,6 +73,7 @@
         <button type="button" role="tab" id="XRayTabTitles" aria-controls="XRayTitles">Titles</button>
         <button type="button" role="tab" id="XRayTabFixes" aria-controls="XRayFixes">Name fixes<span class="xray-badge" id="XRayFixCount" hidden></span></button>
         <button type="button" role="tab" id="XRayTabSettings" aria-controls="XRaySettings">Settings</button>
+        <button type="button" role="tab" id="XRayTabBeta" aria-controls="XRayBeta">Beta</button>
       </div>
 
       <div role="tabpanel" id="XRayOverview" aria-labelledby="XRayTabOverview" hidden>
@@ -117,6 +118,22 @@
           <div id="XRayLost"></div>
         </div>
         <p id="XRayNoFixes" class="xray-empty xray-quiet">Nothing needs your attention. Fixes that viewers suggest while watching show up here.</p>
+      </div>
+
+      <div role="tabpanel" id="XRayBeta" aria-labelledby="XRayTabBeta" hidden>
+        <form id="XRayBetaForm">
+          <div class="xray-card">
+            <h2>Voices</h2>
+            <p>X-Ray learns each actor's voice from the moments when only their face is on screen. Viewers then see people listed while they talk off screen in a scene they're in, and faces too unclear to recognise get a name when the voice heard with them agrees with what they look like.</p>
+            <div class="checkboxContainer checkboxContainer-withDescription">
+              <label><input is="emby-checkbox" type="checkbox" id="XRayUseVoices" /><span>Use voices</span></label>
+              <div class="fieldDescription checkboxFieldDescription">The audio is read together with the video. Titles analysed before this was turned on are listened to at the next run, which takes a few minutes each. The first run downloads about 32 MB of voice models: Silero VAD (MIT licence) and 3D-Speaker's CAM++ (Apache 2.0). Voices are only compared on this server and never leave it.</div>
+            </div>
+            <p class="xray-quiet">Tested on a few films so far. Please report what works and what doesn't on GitHub.</p>
+            <p id="XRayVoiceSummary" class="xray-quiet" role="status"></p>
+            <button is="emby-button" type="submit" class="raised button-submit block emby-button"><span>Save</span></button>
+          </div>
+        </form>
       </div>
 
       <div role="tabpanel" id="XRaySettings" aria-labelledby="XRayTabSettings" hidden>
@@ -282,6 +299,7 @@
           default:
             if (!run.Title) return ['Moving to the next title', '', null];
             if (run.Stage === 'UpdatingNames') return ['Updating names in ' + run.Title, 'Its cast has grown since it was analysed.', null];
+            if (run.Stage === 'ListeningForVoices') return ['Listening for voices in ' + run.Title, 'Its faces were done before voices were turned on, or its names have changed.', null];
             if (run.WaitingForPlayback) {
               return ['Paused while someone is watching',
                 Math.floor(run.TitleProgress * 100) + '% through ' + run.Title + '. Carries on by itself when playback stops; you can change this under Settings.',
@@ -314,7 +332,8 @@
       function runText() {
         var step = run.Stage === 'Previewing' ? 'Step 1 of 2, rough results from the preview images Jellyfin already has'
           : run.Stage === 'RecognisingFaces' ? 'Step 2 of 2, recognising faces in the video'
-          : run.Stage === 'UpdatingNames' ? 'Updating names where the cast has grown' : '';
+          : run.Stage === 'UpdatingNames' ? 'Updating names where the cast has grown'
+          : run.Stage === 'ListeningForVoices' ? 'Listening for voices (beta) in titles already analysed' : '';
         return step && run.Total && step + ': ' + (run.Finished + run.Skipped + run.Failed) + ' of ' + run.Total + ' titles done.';
       }
 
@@ -369,6 +388,22 @@
         return count === undefined || count === null ? '' : count === 0 ? ', nobody named' : ', ' + count + (count === 1 ? ' person' : ' people') + ' named';
       }
 
+      // Voices (beta): whose voices were learned and how much of the speech they cover.
+      function heard(voices) {
+        if (!voices) return '';
+        if (!voices.People) return '. No voices learned';
+        return '. ' + voices.People + (voices.People === 1 ? ' voice' : ' voices') + ', naming ' +
+          Math.round(100 * voices.Named / Math.max(1, voices.Speech)) + '% of the speech';
+      }
+
+      function showVoiceSummary() {
+        if (!titles) return;
+        var analysed = titles.filter(function (t) { return t.State === 'Analysed'; });
+        var done = analysed.filter(function (t) { return t.Voices; }).length;
+        find('XRayVoiceSummary').textContent = !analysed.length ? ''
+          : done + ' of ' + analysed.length + ' analysed titles listened to' + (done < analysed.length && find('XRayUseVoices').checked ? '; the rest are done at the next run.' : '.');
+      }
+
       function describeTitles() {
         var problem = {};
         run.Results.forEach(function (result) { if (problems[result.Outcome]) problem[result.Id] = problems[result.Outcome]; });
@@ -384,7 +419,7 @@
             text: now ? 'Being analysed now'
               : problem[t.Id] || (t.State === 'Waiting' && t.Mode === 'Skip' ? 'Left out: ' + t.Rule
                 : t.State === 'Waiting' && t.Mode === 'VoiceOnly' ? 'Voice only (' + t.Rule + '): waiting for voice matching'
-                : t.State === 'Analysed' ? 'Analysed' + named(t.Named) + (t.Mode && t.Mode !== 'Full' ? '. Kept, though ' + t.Rule + ' now leaves it out' : '')
+                : t.State === 'Analysed' ? 'Analysed' + named(t.Named) + heard(t.Voices) + (t.Mode && t.Mode !== 'Full' ? '. Kept, though ' + t.Rule + ' now leaves it out' : '')
                 : t.State === 'Preview' ? 'Rough' + named(t.Named) + ', full one to come' + (t.Started ? '. Partly done, will carry on' : '')
                 : 'Waiting' + (t.Started ? '. Partly done, will carry on' : ''))
           };
@@ -548,6 +583,7 @@
           });
           find('XRayUseGpu').checked = config.UseGpu;
           find('XRayWhileWatching').value = config.WhileWatching || 'Pause';
+          find('XRayUseVoices').checked = !!config.UseVoices;
           find('XRayTmdbKey').value = config.TmdbKey || '';
           rules = [];
           Object.keys(ruleFields).forEach(function (mode) {
@@ -675,6 +711,21 @@
         }
       });
 
+      find('XRayBetaForm').addEventListener('submit', function (event) {
+        event.preventDefault();
+        Dashboard.showLoadingMsg();
+        ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+          config.UseVoices = find('XRayUseVoices').checked;
+          return ApiClient.updatePluginConfiguration(pluginId, config);
+        }).then(function (result) {
+          showVoiceSummary();
+          Dashboard.processPluginConfigurationUpdateResult(result);
+        }, function () {
+          Dashboard.hideLoadingMsg();
+          Dashboard.alert('The settings could not be saved.');
+        });
+      });
+
       find('XRayForm').addEventListener('submit', function (event) {
         event.preventDefault();
         Dashboard.showLoadingMsg();
@@ -708,6 +759,7 @@
         return ApiClient.getJSON(ApiClient.getUrl('XRay/Titles')).then(function (found) {
           titles = found;
           titlesKey = key;
+          showVoiceSummary();
           // A finished title may have left fixes behind.
           return loadFixes();
         });

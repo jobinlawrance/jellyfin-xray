@@ -283,6 +283,42 @@ public class MediaTests
     }
 
     [Fact]
+    public void Timeline_WithVoicesKeepsPeopleWhileTheyTalkOffScreenInTheirScene()
+    {
+        var document = new XRayDocument
+        {
+            GeneratedAt = default,
+            Duration = 300,
+            Media = new MediaFingerprint(1, default),
+            People = [],
+            Scenes = [new(0, 200), new(200, 300)],
+            Clusters =
+            [
+                new(0, 7, 0.9, 0.6, [], [new(10, 20)]),
+                new(1, null, 0, 0.3, [], [new(240, 250)])
+            ],
+            Voices = new XRayVoices(
+                0,
+                "eng",
+                100,
+                20,
+                [
+                    // Off screen in the scene where 7 is seen: counts. In the next scene, where 7 is never seen: does not.
+                    new XRayVoiceSegment(100, 110, 7, 0.6),
+                    new XRayVoiceSegment(210, 220, 7, 0.6),
+                    new XRayVoiceSegment(150, 160, null, 0.2)
+                ],
+                [],
+                [new XRayFaceByVoice(1, 8, 0.9)])
+        };
+
+        Assert.Equal([(10, 35, "7")], Timeline.Build(document, 0.4).Select(s => (s.Start, s.End, string.Join(',', s.People))));
+        Assert.Equal(
+            [(10, 35, "7"), (100, 125, "7"), (240, 265, "8")],
+            Timeline.Build(document, 0.4, useVoices: true).Select(s => (s.Start, s.End, string.Join(',', s.People))));
+    }
+
+    [Fact]
     public void Timeline_LeavesOutIntrosAndWhoeverIsOnlyInThem()
     {
         var document = new XRayDocument

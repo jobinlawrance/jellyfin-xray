@@ -134,22 +134,13 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             log.Frames.Count,
             Stopwatch.GetElapsedTime(started).TotalSeconds);
         progress?.Report(1);
-        var document = await ConcludeAsync(request, media, video.Duration, log.Frames, references, width, height, cancellationToken).ConfigureAwait(false);
-        if (Voices is null || request.Audio is null)
-        {
-            return document;
-        }
-
-        // Kept if this is cancelled, for the next run to carry on with.
-        recording ??= new AudioRecording(AudioFolder(request));
-        document = await ListenAsync(document, request, recording, cancellationToken).ConfigureAwait(false);
-        recording.Clear();
-        return document;
+        return await ConcludeAsync(request, media, video.Duration, log.Frames, references, width, height, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Adds voices (beta) to a full result made without them, reading only the audio. Returns the document unchanged
-    /// if voices are off or the request names no audio track.
+    /// Adds voices (beta) to a full result, learned from its faces, so apply fixes first. Uses the audio recorded
+    /// while <see cref="AnalyzeAsync"/> read the video when it covers the title, else reads the audio now. Returns the
+    /// document unchanged if voices are off, the request names no audio track, or listening fails.
     /// </summary>
     public async Task<XRayDocument> AddVoicesAsync(XRayDocument document, AnalysisRequest request, CancellationToken cancellationToken)
     {
@@ -158,22 +149,19 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             return document;
         }
 
+        // Kept if this is cancelled, for the next run to carry on with.
         var recording = new AudioRecording(AudioFolder(request));
+        document = await ListenAsync(document, request, recording, cancellationToken).ConfigureAwait(false);
         recording.Clear();
-        try
-        {
-            return await ListenAsync(document, request, recording, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            recording.Clear();
-        }
+        return document;
     }
 
+    /// <summary>Where audio recorded for <paramref name="request"/> is kept until its voices are done.</summary>
+    public static string? AudioFolderOf(string? progressPath) => progressPath is null ? null : progressPath + ".audio";
+
     private static string AudioFolder(AnalysisRequest request)
-        => request.ProgressPath is { } progress
-            ? progress + ".audio"
-            : Path.Combine(Path.GetTempPath(), "xray-audio-" + MediaFingerprint.Of(request.MediaPath).GetHashCode().ToString("x8", CultureInfo.InvariantCulture));
+        => AudioFolderOf(request.ProgressPath)
+            ?? Path.Combine(Path.GetTempPath(), "xray-audio-" + ((uint)request.MediaPath.GetHashCode(StringComparison.Ordinal)).ToString("x8", CultureInfo.InvariantCulture));
 
     /// <summary>
     /// Names voices from the faces in <paramref name="document"/>. Uses the audio recorded with the video if it covers
@@ -265,7 +253,10 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
         {
             GeneratedAt = DateTimeOffset.UtcNow,
             People = PeopleOf(request.Cast),
-            Clusters = document.Clusters.Select((c, i) => Named(c, labels[i]) with { Corrected = false }).ToList()
+            Clusters = document.Clusters.Select((c, i) => Named(c, labels[i]) with { Corrected = false }).ToList(),
+
+            // Learned from the old names: listened to again.
+            Voices = null
         };
     }
 

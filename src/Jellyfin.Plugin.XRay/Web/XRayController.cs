@@ -59,7 +59,7 @@ public class XRayController(ILibraryManager libraryManager, ISessionManager sess
         return new XRayResponse(
             document.Preview,
             document.People.Select(PersonResponse.Of).ToList(),
-            Timeline.Build(document, Plugin.Settings.MinConfidence, skip).Select(s => new SceneResponse(s.Start, s.End, s.People)).ToList());
+            Timeline.Build(document, Plugin.Settings.MinConfidence, skip, Plugin.Settings.UseVoices).Select(s => new SceneResponse(s.Start, s.End, s.People)).ToList());
     }
 
     /// <summary>Which version of a title this device is playing. The web player's page only names the title.</summary>

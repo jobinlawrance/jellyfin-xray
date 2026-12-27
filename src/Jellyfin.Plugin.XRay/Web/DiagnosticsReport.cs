@@ -57,6 +57,7 @@ public class DiagnosticsReport(
         Line(text, "TMDb plugin's cast limit", Try(() => CastLimit(paths.PluginConfigurationsPath)));
         Line(text, "Minimum confidence", settings.MinConfidence.ToString(CultureInfo.InvariantCulture));
         Line(text, "While someone is watching", settings.WhileWatching == WatchingMode.Pause ? "pause" : "slow down");
+        Line(text, "Voices (beta)", settings.UseVoices ? "on" : "off");
         Line(text, "Rules", $"skip {settings.SkipTitleIds.Length} titles, {settings.SkipTags.Length} tags and {settings.SkipGenres.Length} genres; voice only {settings.VoiceOnlyTitleIds.Length} titles, {settings.VoiceOnlyTags.Length} tags and {settings.VoiceOnlyGenres.Length} genres");
         Line(text, "Titles", await TryAsync(() => TitlesAsync(cancellationToken)).ConfigureAwait(false));
         Line(text, "Analysis", Run());

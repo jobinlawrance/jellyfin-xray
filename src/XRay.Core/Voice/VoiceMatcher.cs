@@ -59,7 +59,8 @@ public sealed class VoiceMatcher
         return new XRayVoices(
             audioTrack,
             language,
-            speechSeconds,
+            Math.Round(speechSeconds, 1),
+            Math.Round(segments.Where(s => s.PersonId is not null).Sum(s => s.End - s.Start), 1),
             segments,
             voices.Select(v => new XRayVoice(v.PersonId, v.Seeds, FaceSignature.Of(v.Embedding))).ToList(),
             FacesByVoice(faces, segments, people));

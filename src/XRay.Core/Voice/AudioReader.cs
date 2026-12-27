@@ -8,7 +8,8 @@ namespace XRay.Core.Voice;
 /// <summary>One audio track of a file.</summary>
 /// <param name="Index">Position among the file's audio tracks, as ffmpeg's <c>0:a:N</c> counts them.</param>
 /// <param name="Language">ISO 639-2 code from the file's tags, when it has one.</param>
-public sealed record AudioTrack(int Index, int Channels, string? Language, bool IsDefault, string? Layout);
+/// <param name="IsOriginal">Marked as the original language in the file (Matroska's flag), not a dub.</param>
+public sealed record AudioTrack(int Index, int Channels, string? Language, bool IsDefault, string? Layout, bool IsOriginal = false);
 
 /// <summary>Reads speech-ready audio: 16 kHz mono, from the centre channel where there is one, as dialogue is mixed there.</summary>
 public static class AudioReader
@@ -19,7 +20,7 @@ public static class AudioReader
     {
         await using var process = FfmpegProcess.Start(
             options.FfprobePath,
-            ["-v", "error", "-select_streams", "a", "-show_entries", "stream=channels,channel_layout:stream_tags=language:stream_disposition=default", "-of", "json", "file:" + mediaPath]);
+            ["-v", "error", "-select_streams", "a", "-show_entries", "stream=channels,channel_layout:stream_tags=language:stream_disposition=default,original", "-of", "json", "file:" + mediaPath]);
         var json = await process.Text.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
         await process.EnsureSuccessAsync(cancellationToken).ConfigureAwait(false);
 
@@ -33,14 +34,18 @@ public static class AudioReader
                 var layout = stream.TryGetProperty("channel_layout", out var l) ? l.GetString() : null;
                 var language = stream.TryGetProperty("tags", out var tags) && tags.TryGetProperty("language", out var lang) ? lang.GetString() : null;
                 var isDefault = stream.TryGetProperty("disposition", out var d) && d.TryGetProperty("default", out var def) && def.GetInt32() == 1;
-                tracks.Add(new AudioTrack(tracks.Count, channels, language is "und" ? null : language, isDefault, layout));
+                var isOriginal = d.ValueKind == JsonValueKind.Object && d.TryGetProperty("original", out var original) && original.GetInt32() == 1;
+                tracks.Add(new AudioTrack(tracks.Count, channels, language is "und" ? null : language, isDefault, layout, isOriginal));
             }
         }
 
         return tracks;
     }
 
-    /// <summary>The track to listen to: the title's original language if a track says so, else the default one.</summary>
+    /// <summary>
+    /// The track to listen to: in the title's original language if a track says so, else one the file marks as
+    /// original, else the default one.
+    /// </summary>
     /// <param name="originalLanguage">ISO 639-1 or 639-2 code, as TMDB gives it, or null.</param>
     public static AudioTrack? Choose(IReadOnlyList<AudioTrack> tracks, string? originalLanguage)
     {
@@ -55,7 +60,7 @@ public static class AudioReader
             }
         }
 
-        return tracks.FirstOrDefault(t => t.IsDefault) ?? tracks.FirstOrDefault();
+        return tracks.FirstOrDefault(t => t.IsOriginal) ?? tracks.FirstOrDefault(t => t.IsDefault) ?? tracks.FirstOrDefault();
     }
 
     /// <summary>Decodes a whole track into memory: about 230 MB for a two-hour film.</summary>

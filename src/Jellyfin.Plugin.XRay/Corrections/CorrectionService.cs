@@ -155,6 +155,24 @@ public sealed class CorrectionService(
             },
             cancellationToken);
 
+    /// <summary>Adds voices to the result they were learned from. Returns false if its faces have changed since.</summary>
+    public Task<bool> SaveVoicesAsync(BaseItem item, XRayDocument learnedFrom, XRayVoices voices, CancellationToken cancellationToken)
+        => LockedAsync(
+            async () =>
+            {
+                // A fix approved while listening changed who the faces are, and so whose voices were learned.
+                if (await results.LoadAsync(item, cancellationToken).ConfigureAwait(false) is not { Preview: false } current
+                    || VersionOf(current) != VersionOf(learnedFrom)
+                    || !current.Clusters.Select(c => (c.Id, c.PersonId, c.Corrected)).SequenceEqual(learnedFrom.Clusters.Select(c => (c.Id, c.PersonId, c.Corrected))))
+                {
+                    return false;
+                }
+
+                await results.SaveAsync(item, current with { Voices = voices }, cancellationToken).ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken);
+
     /// <summary>Returns the fixes that could not be repeated when their title was analysed again.</summary>
     public Task<IReadOnlyList<KeptFix>> GetLostAsync(CancellationToken cancellationToken)
         => LockedAsync<IReadOnlyList<KeptFix>>(
