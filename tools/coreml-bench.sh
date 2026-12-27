@@ -18,16 +18,15 @@ echo "== X-Ray's command-line tool (about 50 MB)"
 curl -fL# -o xray-cli.tar.gz "$release/xray-cli-osx-arm64.tar.gz"
 rm -rf xray-cli && tar -xzf xray-cli.tar.gz
 
-if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
-  echo "== Using your ffmpeg: $(command -v ffmpeg)"
-else
-  echo "== Jellyfin's ffmpeg for Macs (31 MB)"
+# Jellyfin's own ffmpeg, as the plugin uses inside Jellyfin: other builds (mise, for one) can answer differently.
+if [ ! -x ffmpeg/ffprobe ]; then
+  echo "== Jellyfin's ffmpeg for Macs (33 MB)"
   curl -fL# -o ffmpeg.tar.xz \
-    https://repo.jellyfin.org/files/ffmpeg/macos/latest-7.x/arm64/jellyfin-ffmpeg_7.1.4-3_portable_macarm64-gpl.tar.xz
-  echo "99d689816a41075574928a0b3059101fd454fc58f465c99105a73b5c415ac86d  ffmpeg.tar.xz" | shasum -a 256 -c -
-  mkdir -p ffmpeg && tar -xJf ffmpeg.tar.xz -C ffmpeg
-  export PATH="$dir/ffmpeg:$PATH"
+    https://repo.jellyfin.org/files/ffmpeg/macos/latest-8.x/arm64/jellyfin-ffmpeg_8.1.3-2_portable_macarm64-gpl.tar.xz
+  echo "d898cc819e7c4e9219d6410ddbdaada0838f14bec6ff89e283639915394cb43f  ffmpeg.tar.xz" | shasum -a 256 -c -
+  rm -rf ffmpeg && mkdir -p ffmpeg && tar -xJf ffmpeg.tar.xz -C ffmpeg
 fi
+export PATH="$dir/ffmpeg:$PATH"
 
 if [ ! -s clip.mp4 ]; then
   echo "== Ten minutes of Night of the Living Dead (public domain, about 60 MB)"
@@ -38,6 +37,9 @@ for person in "01 Judith O'Dea:cCZfWRio05U5qVbQBfUgncdAMHJ" "02 Duane Jones:6IKc
   "03 Marilyn Eastman:qQqJ6tUNHHJWTrUJNR3D5xYFf28" "04 Karl Hardman:vs5xLO71stUS3Cn1UD1EWeGAa7b"; do
   [ -s "cast/${person%%:*}.jpg" ] || curl -fsSL -o "cast/${person%%:*}.jpg" "$img/${person##*:}.jpg"
 done
+
+echo "== Checking the clip"
+ffprobe -v error -select_streams V:0 -show_entries stream=codec_name,width,height -of compact clip.mp4 < /dev/null
 
 results="$dir/results.txt"
 {
