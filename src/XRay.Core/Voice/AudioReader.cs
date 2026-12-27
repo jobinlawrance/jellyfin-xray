@@ -64,16 +64,47 @@ public static class AudioReader
     }
 
     /// <summary>Decodes a whole track into memory: about 230 MB for a two-hour film.</summary>
-    public static async Task<short[]> ReadAsync(FfmpegOptions options, string mediaPath, AudioTrack track, CancellationToken cancellationToken)
+    /// <param name="duration">The title's length in seconds, to make room once.</param>
+    public static async Task<short[]> ReadAsync(FfmpegOptions options, string mediaPath, AudioTrack track, double duration, CancellationToken cancellationToken)
     {
         List<string> arguments = ["-hide_banner", "-nostdin", "-v", "error", "-i", "file:" + mediaPath];
         arguments.AddRange(OutputArguments(track));
         arguments.Add("-");
         await using var process = FfmpegProcess.Start(options.FfmpegPath, arguments);
-        using var bytes = new MemoryStream();
-        await process.Binary.CopyToAsync(bytes, cancellationToken).ConfigureAwait(false);
+        var audio = new short[(int)Math.Ceiling(duration * SampleRate)];
+        await FillAsync(process.Binary, audio, 0, cancellationToken).ConfigureAwait(false);
+
+        // Anything past the expected length is dropped, but ffmpeg must still finish.
+        await process.Binary.CopyToAsync(Stream.Null, cancellationToken).ConfigureAwait(false);
         await process.EnsureSuccessAsync(cancellationToken).ConfigureAwait(false);
-        return MemoryMarshal.Cast<byte, short>(bytes.GetBuffer().AsSpan(0, (int)bytes.Length & ~1)).ToArray();
+        return audio;
+    }
+
+    /// <summary>Reads raw 16-bit samples into <paramref name="audio"/> from <paramref name="offset"/> until either ends.</summary>
+    internal static async Task FillAsync(Stream stream, short[] audio, int offset, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[1 << 16];
+        var carry = 0;
+        while (offset < audio.Length)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(carry), cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+            {
+                return;
+            }
+
+            var bytes = carry + read;
+            var count = Math.Min(bytes / sizeof(short), audio.Length - offset);
+            MemoryMarshal.Cast<byte, short>(buffer.AsSpan(0, count * sizeof(short))).CopyTo(audio.AsSpan(offset));
+            offset += count;
+
+            // An odd byte waits for its other half.
+            carry = bytes - (count * sizeof(short));
+            if (carry > 0)
+            {
+                buffer.AsSpan(count * sizeof(short), carry).CopyTo(buffer);
+            }
+        }
     }
 
     /// <summary>

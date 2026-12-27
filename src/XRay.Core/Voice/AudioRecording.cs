@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 
 namespace XRay.Core.Voice;
 
@@ -49,16 +48,13 @@ public sealed class AudioRecording(string folder)
             return null;
         }
 
+        // Read straight into place: a film's audio is a few hundred megabytes, so no copies.
         var audio = new short[(int)Math.Ceiling(duration * AudioReader.SampleRate)];
         foreach (var (path, start) in parts)
         {
-            var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-            var samples = MemoryMarshal.Cast<byte, short>(bytes.AsSpan(0, bytes.Length & ~1));
             var offset = (int)Math.Round(start * AudioReader.SampleRate);
-            if (offset < audio.Length)
-            {
-                samples[..Math.Min(samples.Length, audio.Length - offset)].CopyTo(audio.AsSpan(offset));
-            }
+            await using var stream = File.OpenRead(path);
+            await AudioReader.FillAsync(stream, audio, offset, cancellationToken).ConfigureAwait(false);
         }
 
         return audio;

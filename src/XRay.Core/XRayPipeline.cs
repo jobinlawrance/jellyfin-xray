@@ -181,7 +181,7 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             if (audio is null)
             {
                 logger.LogInformation("{Path}: reading audio track {Track} for voices", request.MediaPath, track.Index);
-                audio = await AudioReader.ReadAsync(ffmpeg, request.MediaPath, track, cancellationToken).ConfigureAwait(false);
+                audio = await AudioReader.ReadAsync(ffmpeg, request.MediaPath, track, document.Duration, cancellationToken).ConfigureAwait(false);
             }
 
             Func<TimeSpan, CancellationToken, Task>? pause = throttle is null ? null : throttle.PauseAsync;
