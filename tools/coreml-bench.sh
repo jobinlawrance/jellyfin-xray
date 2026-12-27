@@ -30,7 +30,8 @@ if [ ! -x ffmpeg/ffprobe ]; then
 fi
 export PATH="$dir/ffmpeg:$PATH"
 
-if [ ! -s clip.mp4 ]; then
+# A clip ffprobe can't read (left by an interrupted download) is fetched again.
+if [ -z "$(ffprobe -v error -select_streams V:0 -show_entries stream=codec_name -of csv=p=0 clip.mp4 < /dev/null 2>/dev/null)" ]; then
   echo "== Ten minutes of Night of the Living Dead (public domain, about 60 MB)"
   curl -fL# -o clip.part "$release/night-10min.mp4"
   mv clip.part clip.mp4
@@ -41,7 +42,8 @@ for person in "01 Judith O'Dea:cCZfWRio05U5qVbQBfUgncdAMHJ" "02 Duane Jones:6IKc
 done
 
 echo "== Checking the clip"
-ffprobe -v error -select_streams V:0 -show_entries stream=codec_name,width,height -of compact clip.mp4 < /dev/null
+ffprobe -v error -select_streams V:0 -show_entries stream=codec_name,width,height -of compact clip.mp4 < /dev/null | grep . \
+  || { echo "The clip can't be read. Delete $dir/clip.mp4 and run this again."; exit 1; }
 
 results="$dir/results.txt"
 {
