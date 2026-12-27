@@ -10,6 +10,9 @@ on:
     paths:
       - package.sh
       - src/XRay.Core/Faces/OnnxRuntimeStore.cs
+      - src/XRay.Core/Faces/OnnxFaceAnalyzer.cs
+      - src/XRay.Core/Faces/ScrfdDetector.cs
+      - src/XRay.Core/Faces/CoreMLSupport.cs
       - src/**/*.csproj
       - tools/hardware-test.sh
       - .github/workflows/platform-test.yml
@@ -98,7 +101,10 @@ jobs:
           set -eu
           "$RUNNER_TEMP/jellyfin/jellyfin" --datadir "$RUNNER_TEMP/jellyfin-data" --cachedir "$RUNNER_TEMP/jellyfin-cache" \
             --logdir "$RUNNER_TEMP/jellyfin-logs" --ffmpeg "$(brew --prefix)/bin/ffmpeg" > "$RUNNER_TEMP/jellyfin-out.txt" 2>&1 &
-          python3 tests/server/end_to_end.py http://127.0.0.1:8096 "$RUNNER_TEMP/movies"
+          # With the GPU on, which on a Mac means CoreML inside Jellyfin. GitHub's Macs have no real GPU, so CoreML runs
+          # on the processor there, but the same path is taken.
+          python3 tests/server/end_to_end.py http://127.0.0.1:8096 "$RUNNER_TEMP/movies" --gpu
+          grep -h "with CoreML" "$RUNNER_TEMP"/jellyfin-logs/log_*.log || { echo "CoreML was not used"; exit 1; }
 
       - name: Jellyfin's log
         if: always()
