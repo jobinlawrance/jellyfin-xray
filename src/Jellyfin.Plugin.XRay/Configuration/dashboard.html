@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <body>
-<div id="XRayPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox,emby-linkbutton">
+<div id="XRayPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox,emby-linkbutton,emby-select">
   <style>
     #XRayPage{--xray-accent:#00a4dc;--xray-good:#43a047;--xray-rough:#f9a825;--xray-bad:#e53935;--xray-line:rgba(128,128,128,.25);--xray-fill:rgba(128,128,128,.12)}
     #XRayPage [hidden]{display:none!important}
@@ -50,6 +50,7 @@
     #XRayPage .xray-poster{flex:none;width:2.4em;height:3.4em;border-radius:.3em;background:rgba(128,128,128,.3);object-fit:cover}
     #XRayPage form{max-width:none;margin:0}
     #XRayPage .xray-card .checkboxContainer{margin:.8em 0 0}
+    #XRayPage .xray-card .selectContainer{margin:1.6em 0 0}
     #XRayPage .xray-report{margin-top:2em}
     #XRayPage .xray-report-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.6em 1.4em;margin-top:.8em}
     #XRayPage .xray-report-actions button{margin:0}
@@ -152,6 +153,14 @@
             <div class="checkboxContainer checkboxContainer-withDescription">
               <label><input is="emby-checkbox" type="checkbox" id="XRayUseGpu" /><span>Use the GPU when possible</span></label>
               <div class="fieldDescription checkboxFieldDescription">Works on Linux with Intel GPUs (downloads about 130 MB the first time) and NVIDIA cards with driver 580 or newer (about 1.1 GB). Anything the GPU can't do runs on the CPU.</div>
+            </div>
+            <div class="selectContainer">
+              <label class="selectLabel" for="XRayWhileWatching">While someone is watching</label>
+              <select is="emby-select" id="XRayWhileWatching">
+                <option value="Pause">Pause analysis</option>
+                <option value="SlowDown">Slow analysis down</option>
+              </select>
+              <div class="fieldDescription">Pausing keeps the server's full power for playback and transcoding, and carries on where it stopped once nothing is playing. Slowing down runs at about a quarter of full speed, so the library is done sooner. Paused playback doesn't count as watching.</div>
             </div>
           </div>
           <div class="xray-card">
@@ -273,6 +282,11 @@
           default:
             if (!run.Title) return ['Moving to the next title', '', null];
             if (run.Stage === 'UpdatingNames') return ['Updating names in ' + run.Title, 'Its cast has grown since it was analysed.', null];
+            if (run.WaitingForPlayback) {
+              return ['Paused while someone is watching',
+                Math.floor(run.TitleProgress * 100) + '% through ' + run.Title + '. Carries on by itself when playback stops; you can change this under Settings.',
+                run.TitleProgress];
+            }
             return [(run.Stage === 'Previewing' ? 'Quick look at ' : 'Analysing ') + run.Title,
               Math.floor(run.TitleProgress * 100) + '% on the ' + (run.UsesGpu ? 'GPU' : 'CPU') + ', running for ' +
               time((Date.now() - Date.parse(run.TitleStartedUtc)) / 1000) + '.',
@@ -527,6 +541,7 @@
             add(list, 'div', '', 'checkboxContainer').append(label);
           });
           find('XRayUseGpu').checked = config.UseGpu;
+          find('XRayWhileWatching').value = config.WhileWatching || 'Pause';
           find('XRayTmdbKey').value = config.TmdbKey || '';
           rules = [];
           Object.keys(ruleFields).forEach(function (mode) {
@@ -660,6 +675,7 @@
         ApiClient.getPluginConfiguration(pluginId).then(function (config) {
           config.LibraryIds = Array.from(page.querySelectorAll('#XRayLibraries input:checked'), function (box) { return box.value; });
           config.UseGpu = find('XRayUseGpu').checked;
+          config.WhileWatching = find('XRayWhileWatching').value;
           config.TmdbKey = find('XRayTmdbKey').value.trim();
           Object.keys(ruleFields).forEach(function (mode) {
             Object.keys(ruleFields[mode]).forEach(function (kind) {

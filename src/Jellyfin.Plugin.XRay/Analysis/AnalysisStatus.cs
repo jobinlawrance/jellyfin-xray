@@ -48,6 +48,9 @@ public sealed record AnalysisSnapshot
 
     public DateTime? TitleStartedUtc { get; init; }
 
+    /// <summary>Paused until nobody is watching anything.</summary>
+    public bool WaitingForPlayback { get; init; }
+
     /// <summary>Titles in this pass.</summary>
     public int Total { get; init; }
 
@@ -133,8 +136,10 @@ public class AnalysisStatus
         };
     });
 
+    public void ReportWaitingForPlayback(bool waiting) => Update(s => s with { WaitingForPlayback = waiting });
+
     /// <summary>Ends the run, whether it finished, failed or was stopped.</summary>
-    public void EndRun() => Update(s => s with { Stage = AnalysisStage.Idle, Title = null, Download = null, Next = [] });
+    public void EndRun() => Update(s => s with { Stage = AnalysisStage.Idle, Title = null, Download = null, Next = [], WaitingForPlayback = false });
 
     private void Update(Func<AnalysisSnapshot, AnalysisSnapshot> change)
     {

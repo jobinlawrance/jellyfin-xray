@@ -3,13 +3,13 @@ using XRay.Core;
 
 namespace Jellyfin.Plugin.XRay.Analysis;
 
-/// <summary>Slows analysis to about a quarter of full speed while anyone is watching something.</summary>
-public class PlaybackThrottle(ISessionManager sessions) : IWorkThrottle
+/// <summary>Pauses analysis, or slows it down, while anyone is watching something, as the admin chose.</summary>
+public class PlaybackThrottle(ISessionManager sessions, AnalysisStatus status) : IWorkThrottle
 {
-    private const int RestPerWork = 3;
+    private readonly WatchingThrottle _throttle = new(
+        () => sessions.Sessions.Any(s => s.NowPlayingItem is not null && s.PlayState?.IsPaused != true),
+        () => Plugin.Settings.WhileWatching,
+        status.ReportWaitingForPlayback);
 
-    public Task PauseAsync(TimeSpan lastWork, CancellationToken cancellationToken)
-        => sessions.Sessions.Any(s => s.NowPlayingItem is not null && s.PlayState?.IsPaused != true)
-            ? Task.Delay(lastWork * RestPerWork, cancellationToken)
-            : Task.CompletedTask;
+    public Task PauseAsync(TimeSpan lastWork, CancellationToken cancellationToken) => _throttle.PauseAsync(lastWork, cancellationToken);
 }

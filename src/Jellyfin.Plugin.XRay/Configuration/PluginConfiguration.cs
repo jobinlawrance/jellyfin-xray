@@ -1,4 +1,5 @@
 using MediaBrowser.Model.Plugins;
+using XRay.Core;
 using XRay.Core.Selection;
 
 namespace Jellyfin.Plugin.XRay.Configuration;
@@ -10,6 +11,9 @@ public class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>Use the GPU when a usable one is found.</summary>
     public bool UseGpu { get; set; } = true;
+
+    /// <summary>What analysis does while someone is watching: pause by default, so playback and transcoding come first.</summary>
+    public WatchingMode WhileWatching { get; set; } = WatchingMode.Pause;
 
     /// <summary>The admin's TMDB key, for more portraits. Empty to use the TMDb plugin's, if it has one.</summary>
     public string TmdbKey { get; set; } = string.Empty;
