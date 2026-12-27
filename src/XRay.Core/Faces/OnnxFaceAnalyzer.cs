@@ -153,13 +153,13 @@ public sealed class OnnxFaceAnalyzer : IFaceAnalyzer
 
             analyzer = new OnnxFaceAnalyzer(models, threads, options => options.AppendExecutionProvider("CoreML", settings), square: true);
             analyzer.WarmUp();
-            logger.LogInformation("Recognising faces with CoreML ({Units}, {Format})", units, format);
+            logger.LogInformation("Recognising faces on Apple's GPU and Neural Engine with CoreML ({Units}, {Format})", units, format);
             return analyzer;
         }
         catch (Exception ex) when (ex is OnnxRuntimeException or DllNotFoundException or EntryPointNotFoundException)
         {
             analyzer?.Dispose();
-            logger.LogWarning(ex, "CoreML could not run the face models");
+            logger.LogWarning(ex, "CoreML could not run the face models, recognising faces on the CPU");
             return null;
         }
     }
