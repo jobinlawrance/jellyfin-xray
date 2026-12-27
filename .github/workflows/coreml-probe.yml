@@ -33,9 +33,9 @@ jobs:
           sysctl -n machdep.cpu.brand_string hw.ncpu; system_profiler SPDisplaysDataType | head -20
       - name: Run
         run: |
-          set -u
+          set +e
           cli=$(find src/XRay.Cli/bin/Release -name xray -type f -perm +111 | head -1)
-          run() { echo "=== $1"; rm -rf out; XRAY_COREML=$2 $cli clip/night.mp4 cast models out $3 > log.txt 2>&1; grep -vE "^\s+at |^---|^\s*$" log.txt | tail -16; }
+          run() { echo "=== $1"; rm -rf out; XRAY_COREML=$2 $cli clip/night.mp4 cast models out $3 > log.txt 2>&1; echo "exit $?"; grep -vE "^\s+at |^---|^\s*$" log.txt | grep -v "Downloading face" | head -30; }
           run "CPU" "" --cpu
           run "CoreML ALL MLProgram (first, compiles)" ALL,MLProgram ""
           run "CoreML ALL MLProgram (cached)" ALL,MLProgram ""
