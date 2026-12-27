@@ -459,6 +459,7 @@ components:
         Title: { type: string, description: "The title being analysed. Missing between titles." }
         TitleProgress: { type: number, format: double, minimum: 0, maximum: 1 }
         TitleStartedUtc: { type: string, format: date-time }
+        WaitingForPlayback: { type: boolean, description: "Paused until nobody is watching anything (the default while someone watches). Since version 0.1.19." }
         Total: { type: integer, format: int32, description: "Titles in this pass." }
         Finished: { type: integer, format: int32 }
         Skipped: { type: integer, format: int32 }

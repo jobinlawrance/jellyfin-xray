@@ -184,8 +184,9 @@ Needs the .NET 9 and .NET 10 SDKs and ffmpeg 7 or newer.
 1. If Jellyfin has trickplay images for a title (the pictures shown while scrubbing), they give a rough result in under
    a minute. Every title gets this first, and viewers see it until the full result replaces it.
 2. The full analysis reads the video once, looking at a frame every two to four seconds. It decodes only keyframes where
-   the file has enough of them. A film takes about four minutes on an Intel UHD 730, and slows down while anyone is
-   watching something. If Jellyfin restarts, it carries on from where it was.
+   the file has enough of them. A film takes about four minutes on an Intel UHD 730. While anyone is watching something,
+   analysis pauses so playback and transcoding keep the server's full power (or slows to about a quarter of full speed,
+   under **Settings → Performance**). If Jellyfin restarts, it carries on from where it was.
 3. SCRFD finds faces and ArcFace turns each into an identity vector.
 4. Faces are grouped across the title. Two faces in one frame are never grouped.
 5. Frames that look alike and sit close together are joined into scenes. People are listed from when they appear until

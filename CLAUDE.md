@@ -19,7 +19,7 @@ Design whiteboard (source of the decisions below): https://claude.ai/artifact/Af
   - Images via SkiaSharp (already shipped with Jellyfin).
   - Clustering (agglomerative or Chinese Whispers) and Hungarian assignment hand-written; no ML framework.
 - **Web UI (TypeScript):** overlay and correction page bundled with esbuild/Vite, embedded in the plugin DLL, injected into jellyfin-web via the File Transformation / JavaScript Injector plugin.
-- **GPU sidecar (not in v1):** only useful when the GPU is in a different machine from Jellyfin. If needed later: ASP.NET service sharing the pipeline class library, with **its own API** (not Immich-compatible) and an "external ML endpoint" plugin setting.
+- **Remote workers (accepted, #27, after voice matching):** for a GPU in a different machine from Jellyfin, a frequent setup (NAS, mini PC, Docker on a Mac). A worker program sharing the pipeline class library, like `xray-gpu` over the network, with **its own API** (not Immich-compatible). First version kept small: shared media folders with path translation, a token from the dashboard, the server's CPU as fallback.
 - **v2 central database:** separate service, Go + Postgres (pgx). Not part of v1.
 
 Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay` (plugin), `web/` (TypeScript overlay + correction page).
@@ -46,7 +46,7 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 - Movies **and** TV. TV: match each episode against series regulars + that episode's guest stars; skip intro/recap segments (e.g. from Intro Skipper), read from Jellyfin's media segments both when analysing and when showing names, as they are often found later.
 - Libraries are opted in by admins (they exclude animation, documentaries, home videos, etc.). No genre auto-skip: titles are left out only by rules the admin adds (Skip or Voice only, by film or show, tag or genre, a show's rules covering its episodes; `TitleRules`, #21). Voice only skips the title until voice matching ships.
 - Backfill order: **newly added first, then recently watched / in progress**.
-- **Throttle** analysis while anyone is streaming or transcoding.
+- **Give way** while anyone is streaming or transcoding: pause by default, or slow to about a quarter of full speed (`WatchingThrottle`, setting `WhileWatching`, #30). Paused playback doesn't count. Work on a remote worker (#27) won't need to pause.
 - Store results **next to the media**; fall back to the plugin data folder if the media is read-only (warn the admin).
 - File replaced or multiple versions: **analyse again and carry fixes over by face**. Not by audio fingerprint: the new file may have another audio language or cut.
 - **Versions of one title** (`TitleVersions.cs`): each file is analysed. Only the main one is sure to have the cast and episode number, so always read those through `MainVersionOf`. The web player's page names only the title, so the overlay asks the server which file the session plays.
