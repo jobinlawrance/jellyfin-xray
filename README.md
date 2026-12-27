@@ -26,7 +26,7 @@ tests it in a throwaway container, without touching your server, and writes a re
 | App | Status | Pull request |
 |---|---|---|
 | Jellyfin in a web browser | Works | Part of this plugin |
-| [Litefin](https://github.com/MoazSalem/litefin) (Samsung and LG TVs, Android TV, Fire TV, desktop) | Merged, coming in the next release after 2.12.0 | [#739](https://github.com/MoazSalem/litefin/pull/739), merged |
+| [Litefin](https://github.com/MoazSalem/litefin) (Samsung and LG TVs, Android TV, Fire TV, desktop) | In [2.13.0](https://github.com/MoazSalem/litefin/releases/tag/v2.13.0), but 2.13.0 doesn't find X-Ray on a device that hadn't used it before; the fix is in review. Until it's released: an [unofficial 2.13.0 with the fix](https://github.com/jobinlawrance/litefin/releases/tag/v2.13.0-xray.1) | [#739](https://github.com/MoazSalem/litefin/pull/739), merged; fix [#751](https://github.com/MoazSalem/litefin/pull/751) |
 | [Swiftfin](https://github.com/jellyfin/Swiftfin) (iPhone, iPad, Apple TV) | Not planned: Swiftfin [does not support third-party plugins](https://github.com/jellyfin/Swiftfin/issues/2550#issuecomment-8005696535) | None |
 | [Wholphin](https://github.com/damontecres/Wholphin) (Android TV) | Built; asking the maintainer first | None yet |
 | [Streamyfin](https://github.com/streamyfin/streamyfin) (iPhone, iPad, Apple TV, Android, Android TV) | In review | [#2795](https://github.com/streamyfin/streamyfin/pull/2795) |
