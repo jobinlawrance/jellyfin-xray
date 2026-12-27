@@ -63,7 +63,7 @@ Suggested solution layout: `XRay.Core` (pipeline, shared), `Jellyfin.Plugin.XRay
 - Process in `CONTRIBUTING.md`: an issue with the `accepted` label before a pull request (small fixes excepted), AI help disclosed in the template. `pull-request.yml` checks the description on `pull_request_target`, so it must never check out or run pull request code.
 - CI (`ci.yml`, `codeql.yml`) waits for the maintainer to approve runs from external contributors (repository setting). CodeRabbit reviews every pull request, guided by `.coderabbit.yaml`.
 - Dependabot leaves Jellyfin and ONNX Runtime packages alone: they're upgraded by hand, with the Windows and CUDA builds.
-- Hardware we can't test on GitHub (NVIDIA, AMD, ARM64, Windows GPUs) is tested by volunteers listed in `TESTERS.md`, with `tools/hardware-test.sh` (a throwaway Jellyfin container running `tests/server/end_to_end.py --gpu`). Self-hosted runners only by invitation later: on a public personal repository any workflow can target them, so only a hand-started or release-started workflow, never pull requests, on single-use isolated runners.
+- Hardware we can't test on GitHub (NVIDIA, AMD, Apple silicon GPUs, Rockchip, real ARM64 boards, Windows GPUs) is tested by volunteers listed in `TESTERS.md`, with `tools/hardware-test.sh` (a throwaway Jellyfin container running `tests/server/end_to_end.py --gpu`). Self-hosted runners only by invitation later: on a public personal repository any workflow can target them, so only a hand-started or release-started workflow, never pull requests, on single-use isolated runners.
 
 ## Distribution and licence
 

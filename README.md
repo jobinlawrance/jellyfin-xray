@@ -92,14 +92,15 @@ not endorsed or certified by TMDB.
 
 | GPU | Reading the video | Recognising faces |
 |---|---|---|
-| Intel | GPU | GPU |
-| AMD | GPU (tested on a Radeon RX 6750 XT) | CPU |
-| NVIDIA | CPU | GPU, new and untested on a real card |
+| Intel (Linux) | GPU | GPU |
+| AMD (Linux) | GPU (tested on a Radeon RX 6750 XT) | CPU |
+| NVIDIA (Linux) | CPU | GPU, new and untested on a real card |
+| Apple silicon (Mac) | CPU; the GPU is planned ([#25](https://github.com/jobinlawrance/jellyfin-xray/issues/25)) | CPU; the GPU and Neural Engine are planned ([#25](https://github.com/jobinlawrance/jellyfin-xray/issues/25)) |
+| Rockchip RK3588, RK3568 (Linux) | CPU; the video engine (RKMPP) is planned ([#28](https://github.com/jobinlawrance/jellyfin-xray/issues/28)) | CPU |
 
-X-Ray works without a GPU, only slower. Whatever the GPU can't do runs on the CPU. The table is for 64-bit Intel/AMD
-Linux: on ARM64, Macs and Windows everything runs on the CPU for now. Apple's GPU and Neural Engine are planned
-([#25](https://github.com/jobinlawrance/jellyfin-xray/issues/25)), for Jellyfin installed on the Mac itself (Docker on a
-Mac has no GPU).
+X-Ray works without a GPU, only slower. Whatever the GPU can't do runs on the CPU, as does everything on other ARM boards
+(such as a Raspberry Pi) and on Windows for now. Apple's GPU will need Jellyfin installed on the Mac itself: Docker on a
+Mac has no GPU.
 
 **NVIDIA** needs driver 580 or newer (for CUDA 13) and a card CUDA 13 supports (Turing or newer: GeForce GTX 16 and RTX 20
 series onward). The first time, X-Ray downloads ONNX Runtime's CUDA build and NVIDIA's CUDA, cuBLAS and cuDNN libraries from
@@ -124,9 +125,9 @@ telemetry, because Microsoft's own Windows build reports usage to Microsoft as i
 Microsoft's own build, which reports nothing there.
 
 **Help wanted:** GitHub's build machines have no GPU, so graphics cards are tested by volunteers. If you have an NVIDIA,
-AMD or Apple silicon machine, see [TESTERS.md](TESTERS.md): one script tests X-Ray on your hardware in a throwaway
+AMD, Apple silicon or Rockchip machine, see [TESTERS.md](TESTERS.md): one script tests X-Ray on your hardware in a throwaway
 container and writes a report to paste back. Pull requests that add face recognition on AMD cards (for example with
-MIGraphX) or NVIDIA video decoding (NVDEC) are very welcome too. Start with `GpuFaceAnalyzer.cs`, `GpuProvider.cs` and
+MIGraphX), NVIDIA video decoding (NVDEC) or Rockchip video decoding (RKMPP) are very welcome too. Start with `GpuFaceAnalyzer.cs`, `GpuProvider.cs` and
 `FfmpegOptions.cs` in `src/XRay.Core`.
 
 ## Fix a wrong name

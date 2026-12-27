@@ -17,7 +17,7 @@ body:
     id: gpu
     attributes:
       label: Graphics card and driver
-      description: For example "Radeon RX 6750 XT, Mesa 24.0" or "RTX 3090, driver 580.95".
+      description: For example "Radeon RX 6750 XT, Mesa 24.0", "RTX 3090, driver 580.95", "Apple M1" or "Rockchip RK3588 (Orange Pi 5)".
     validations:
       required: true
   - type: input
