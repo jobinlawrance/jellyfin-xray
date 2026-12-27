@@ -4,6 +4,7 @@ using System.Text;
 using System.Xml.Linq;
 using Jellyfin.Plugin.XRay.Analysis;
 using MediaBrowser.Common.Configuration;
+using MediaBrowser.Common.Net;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.MediaEncoding;
@@ -25,7 +26,8 @@ public class DiagnosticsReport(
     IMediaEncoder mediaEncoder,
     AnalysisStatus status,
     LibraryOverview overview,
-    TmdbKey tmdbKey)
+    TmdbKey tmdbKey,
+    IHttpClientFactory httpClientFactory)
 {
     private const int MaxProblems = 20;
     private const int LogFiles = 3;
@@ -42,6 +44,7 @@ public class DiagnosticsReport(
         Line(text, "X-Ray", $"{plugin.ToString(3)} (build for Jellyfin {(plugin.Revision >= 10 ? "12" : "10.11")})");
         Line(text, "Jellyfin", host.ApplicationVersionString);
         Line(text, "System", $"{RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture}), {RuntimeInformation.FrameworkDescription}, {Environment.ProcessorCount} cores{(File.Exists("/.dockerenv") ? ", Docker" : string.Empty)}");
+        Line(text, "Web player", await WebPlayerAsync(cancellationToken).ConfigureAwait(false));
         Line(text, "ffmpeg", Try(() => mediaEncoder.EncoderVersion?.ToString() ?? "unknown"));
         Line(text, "Libraries chosen", settings.LibraryIds.Length.ToString(CultureInfo.InvariantCulture));
         Line(text, "Use the GPU", $"{YesNo(settings.UseGpu)}; Jellyfin's hardware acceleration: {Try(() => serverConfiguration.GetEncodingOptions().HardwareAccelerationType.ToString())}");
@@ -94,6 +97,30 @@ public class DiagnosticsReport(
         var models = Path.Combine(xray, "models");
         var downloaded = Directory.Exists(models) && Directory.EnumerateDirectories(models, "cuda-*").Any(path => !path.EndsWith(".tmp", StringComparison.Ordinal));
         return $"driver {card.Driver ?? "unknown"}; {card.Problem ?? "usable"}; downloaded: {YesNo(downloaded)}";
+    }
+
+    /// <summary>Whether the overlay script reached the web page Jellyfin serves, which "no X-Ray button" reports need.</summary>
+    private async Task<string> WebPlayerAsync(CancellationToken cancellationToken)
+    {
+        string served;
+        try
+        {
+            var network = serverConfiguration.GetNetworkConfiguration();
+            using var http = httpClientFactory.CreateClient(NamedClient.Default);
+            http.Timeout = TimeSpan.FromSeconds(5);
+            var page = await http.GetStringAsync(
+                new Uri($"http://127.0.0.1:{network.InternalHttpPort}{network.BaseUrl}/web/index.html"),
+                cancellationToken).ConfigureAwait(false);
+            served = page.Contains("XRay/client.js", StringComparison.Ordinal)
+                ? "the script is in the page Jellyfin serves"
+                : "the script is NOT in the page Jellyfin serves";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            served = $"could not read the page Jellyfin serves ({(ex is HttpRequestException { StatusCode: { } code } ? (int)code : ex.GetType().Name)})";
+        }
+
+        return $"{OverlayInjector.Registration}; {served}";
     }
 
     private static string Gpus()
