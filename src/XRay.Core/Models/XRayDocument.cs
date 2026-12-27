@@ -93,7 +93,23 @@ public sealed record XRayCluster(
 public sealed record XRayThumbnail(double Time, double Left, double Top, double Width, double Height);
 
 /// <summary>The start of an <see cref="XRayDocument"/>, for when the rest is not needed.</summary>
-public sealed record XRaySummary(int Version, bool Preview, DateTimeOffset GeneratedAt, MediaFingerprint Media, IReadOnlyList<XRaySummary.Person> People)
+public sealed record XRaySummary(
+    int Version,
+    bool Preview,
+    DateTimeOffset GeneratedAt,
+    MediaFingerprint Media,
+    IReadOnlyList<XRaySummary.Person> People,
+    IReadOnlyList<XRaySummary.Face>? Clusters = null)
 {
+    /// <summary>How many different people viewers see named, as the overlay lists them.</summary>
+    public int NamedPeople(double minConfidence) => (Clusters ?? [])
+        .Where(face => face.PersonId is not null && face.Confidence >= minConfidence)
+        .Select(face => face.PersonId)
+        .Distinct()
+        .Count();
+
     public sealed record Person(string Name);
+
+    /// <summary>The part of an <see cref="XRayCluster"/> that says whether viewers see its name.</summary>
+    public sealed record Face(int? PersonId, double Confidence);
 }

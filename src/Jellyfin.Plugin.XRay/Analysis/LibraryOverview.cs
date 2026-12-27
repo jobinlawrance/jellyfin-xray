@@ -18,7 +18,17 @@ public enum TitleState
 /// <param name="ReadOnlyMedia">The result could not be saved next to the media.</param>
 /// <param name="Mode">What the admin's rules say: Full unless a tag or genre rule leaves it out or analyses only its voices.</param>
 /// <param name="Rule">The rule that decided, such as <c>tag "animated"</c>; null for Full.</param>
-public sealed record TitleOverview(Guid Id, string Title, TitleState State, bool Started, DateTime? AnalysedUtc, bool ReadOnlyMedia, TitleMode Mode = TitleMode.Full, string? Rule = null);
+/// <param name="Named">How many different people viewers see named; null until there is a result.</param>
+public sealed record TitleOverview(
+    Guid Id,
+    string Title,
+    TitleState State,
+    bool Started,
+    DateTime? AnalysedUtc,
+    bool ReadOnlyMedia,
+    TitleMode Mode = TitleMode.Full,
+    string? Rule = null,
+    int? Named = null);
 
 /// <summary>Says which titles in the chosen libraries have X-Ray data, going by what is saved.</summary>
 public class LibraryOverview(AnalysisQueue queue, ResultStore store, ILibraryManager libraryManager)
@@ -41,7 +51,8 @@ public class LibraryOverview(AnalysisQueue queue, ResultStore store, ILibraryMan
                 result?.GeneratedAt.UtcDateTime,
                 await store.IsAwayFromMediaAsync(item, cancellationToken).ConfigureAwait(false),
                 decision.Mode,
-                decision.Rule));
+                decision.Rule,
+                result?.NamedPeople(settings.MinConfidence)));
         }
 
         return titles;

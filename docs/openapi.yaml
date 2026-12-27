@@ -448,6 +448,7 @@ components:
             What the admin's tag and genre rules say about the title. VoiceOnly titles are not analysed until voice
             matching exists. A title analysed before a rule applied keeps its result. Since version 0.1.17.
         Rule: { type: string, example: "genre \"Animation\"", description: "The rule behind a Mode other than Full, such as title \"Bad Monkey\", tag \"animated\" or genre \"Animation\". Since version 0.1.17; titles since 0.1.18." }
+        Named: { type: integer, minimum: 0, example: 7, description: "How many different people viewers see named in the title, preview or full. Missing until there is a result. Since version 0.1.20." }
     Status:
       type: object
       required: [Stage, UsesGpu, TitleId, TitleProgress, Total, Finished, Skipped, Failed, Next, Results]

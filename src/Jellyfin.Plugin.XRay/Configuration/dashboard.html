@@ -364,6 +364,11 @@
       // Titles
 
       // What is saved, so it is the same after a restart. Only problems come from the current run.
+      // Older servers' answers have no count.
+      function named(count) {
+        return count === undefined || count === null ? '' : count === 0 ? ', nobody named' : ', ' + count + (count === 1 ? ' person' : ' people') + ' named';
+      }
+
       function describeTitles() {
         var problem = {};
         run.Results.forEach(function (result) { if (problems[result.Outcome]) problem[result.Id] = problems[result.Outcome]; });
@@ -379,8 +384,9 @@
             text: now ? 'Being analysed now'
               : problem[t.Id] || (t.State === 'Waiting' && t.Mode === 'Skip' ? 'Left out: ' + t.Rule
                 : t.State === 'Waiting' && t.Mode === 'VoiceOnly' ? 'Voice only (' + t.Rule + '): waiting for voice matching'
-                : t.State === 'Analysed' ? 'Analysed' + (t.Mode && t.Mode !== 'Full' ? '. Kept, though ' + t.Rule + ' now leaves it out' : '')
-                : (t.State === 'Preview' ? 'Rough, full one to come' : 'Waiting') + (t.Started ? '. Partly done, will carry on' : ''))
+                : t.State === 'Analysed' ? 'Analysed' + named(t.Named) + (t.Mode && t.Mode !== 'Full' ? '. Kept, though ' + t.Rule + ' now leaves it out' : '')
+                : t.State === 'Preview' ? 'Rough' + named(t.Named) + ', full one to come' + (t.Started ? '. Partly done, will carry on' : '')
+                : 'Waiting' + (t.Started ? '. Partly done, will carry on' : ''))
           };
         }).sort(function (a, b) { return Date.parse(b.made || 0) - Date.parse(a.made || 0); });
       }
