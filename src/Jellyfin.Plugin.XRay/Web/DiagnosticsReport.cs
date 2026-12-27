@@ -47,6 +47,7 @@ public class DiagnosticsReport(
         Line(text, "Use the GPU", $"{YesNo(settings.UseGpu)}; Jellyfin's hardware acceleration: {Try(() => serverConfiguration.GetEncodingOptions().HardwareAccelerationType.ToString())}");
         Line(text, "GPUs", Try(Gpus));
         Line(text, "NVIDIA GPU support", Try(() => Nvidia(xray)));
+        Line(text, "Apple GPU support", $"possible here: {YesNo(CoreMLSupport.IsSupported)}");
         Line(text, "Intel GPU support", $"possible here: {YesNo(OpenVinoStore.IsSupported)}; downloaded: {YesNo(Directory.Exists(Path.Combine(xray, "models")) && Directory.EnumerateDirectories(Path.Combine(xray, "models"), "openvino-*").Any())}");
         Line(text, "Face models downloaded", YesNo(Directory.Exists(Path.Combine(xray, "models")) && Directory.EnumerateFiles(Path.Combine(xray, "models"), "*.onnx").Any()));
         Line(text, "TMDB key", string.IsNullOrWhiteSpace(settings.TmdbKey) ? (tmdbKey.Find(settings) is null ? "none" : "from the TMDb plugin") : "in X-Ray's settings");

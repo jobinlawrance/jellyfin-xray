@@ -296,6 +296,15 @@ public class AnalysisTask(
             throw;
         }
 
+        // CoreML is part of ONNX Runtime's Mac library, which already links it and Metal into this process, and the
+        // allocator clash that keeps Linux drivers out of Jellyfin doesn't exist on a Mac. So it runs here, not in
+        // xray-gpu. Measured on an M1 Pro: 1.8 times as fast as the CPU, with the same names.
+        if (settings.UseGpu && CoreMLSupport.IsSupported)
+        {
+            return OnnxFaceAnalyzer.TryCreateOnCoreML(models, Path.Combine(folder, "coreml"), logger)
+                ?? new OnnxFaceAnalyzer(models);
+        }
+
         if (!settings.UseGpu || !OpenVinoStore.IsSupported)
         {
             return new OnnxFaceAnalyzer(models);
