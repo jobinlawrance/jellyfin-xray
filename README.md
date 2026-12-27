@@ -12,6 +12,11 @@ masked, turned away, dark or small are often missed. See [Fix a wrong name](#fix
 
 Developed largely with AI assistance (Claude), reviewed and tested by the maintainer.
 
+**Testers wanted:** do you run Jellyfin on a machine with an **NVIDIA** or **AMD** graphics card, or on a **Rockchip**
+board (RK3588, RK3568)? GitHub's build machines have no GPU, so X-Ray can only be tested on hardware like yours. One script
+tests it in a throwaway container, without touching your server, and writes a report to paste back: see
+[TESTERS.md](TESTERS.md).
+
 
 | <img width="361" height="396" alt="image" src="https://github.com/user-attachments/assets/819fa8b7-fd1b-4778-9746-e0f3645dcdbd" /> | <img width="1384" height="744" alt="image" src="https://github.com/user-attachments/assets/ed3f0319-0cfc-48ca-a7da-922c2d9451be" /> |
 | --- | --- |
