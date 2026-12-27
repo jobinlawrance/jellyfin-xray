@@ -27,11 +27,18 @@ jobs:
           tar -czf xray-cli-osx-arm64.tar.gz xray-cli
           ls -la xray-cli-osx-arm64.tar.gz
           shasum -a 256 xray-cli-osx-arm64.tar.gz
-      - name: Attach it to the coreml-probe pre-release
+      - name: Cut the test clip (ten minutes of a public-domain film, so testers needn't reach archive.org)
+        run: |
+          set -eu
+          brew install --quiet ffmpeg
+          ffmpeg -nostdin -loglevel error -ss 1200 -t 600 -i https://archive.org/download/night_of_the_living_dead_dvd/Night.mp4 -c copy night-10min.mp4
+          ls -la night-10min.mp4
+          shasum -a 256 night-10min.mp4
+      - name: Attach them to the coreml-probe pre-release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           gh release view coreml-probe >/dev/null 2>&1 || gh release create coreml-probe --prerelease --latest=false \
             --target "$GITHUB_SHA" --title "CoreML probe (temporary)" --notes "Temporary build for timing CoreML on a Mac. Not a release."
-          gh release upload coreml-probe xray-cli-osx-arm64.tar.gz --clobber
+          gh release upload coreml-probe xray-cli-osx-arm64.tar.gz night-10min.mp4 --clobber

@@ -3,13 +3,15 @@
 # Temporary, for issue #25. Everything goes in ~/xray-coreml-test; delete that folder afterwards.
 set -euo pipefail
 
+# Everything is in main, called on the last line, so that with "curl | bash" the whole script is read before it runs.
+main() {
+
 [ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ] || { echo "This needs a Mac with Apple silicon."; exit 1; }
 
 dir="$HOME/xray-coreml-test"
 mkdir -p "$dir/cast"
 cd "$dir"
 release=https://github.com/jobinlawrance/jellyfin-xray/releases/download/coreml-probe
-film=https://archive.org/download/night_of_the_living_dead_dvd/Night.mp4
 img=https://image.tmdb.org/t/p/w500
 
 echo "== X-Ray's command-line tool (about 50 MB)"
@@ -29,7 +31,8 @@ fi
 
 if [ ! -s clip.mp4 ]; then
   echo "== Ten minutes of Night of the Living Dead (public domain, about 60 MB)"
-  ffmpeg -loglevel error -ss 1200 -t 600 -i "$film" -c copy clip.mp4
+  curl -fL# -o clip.part "$release/night-10min.mp4"
+  mv clip.part clip.mp4
 fi
 for person in "01 Judith O'Dea:cCZfWRio05U5qVbQBfUgncdAMHJ" "02 Duane Jones:6IKcAo7UwByTM3U8awBBuJlHAQs" \
   "03 Marilyn Eastman:qQqJ6tUNHHJWTrUJNR3D5xYFf28" "04 Karl Hardman:vs5xLO71stUS3Cn1UD1EWeGAa7b"; do
@@ -45,7 +48,7 @@ results="$dir/results.txt"
 run() {
   echo "== $1"
   rm -rf out
-  if XRAY_COREML="$2" ./xray-cli/xray clip.mp4 cast models out ${3:+"$3"} > log.txt 2>&1; then
+  if XRAY_COREML="$2" ./xray-cli/xray clip.mp4 cast models out ${3:+"$3"} < /dev/null > log.txt 2>&1; then
     {
       echo "--- $1"
       grep -E "Recognising faces|frames watched|clusters|Analysed in" log.txt | sed -E 's/^\[[0-9:]+\] Information: //'
@@ -66,3 +69,6 @@ run "CPU again" "" --cpu
 
 echo
 echo "Done. Please paste everything in $results"
+}
+
+main "$@"
