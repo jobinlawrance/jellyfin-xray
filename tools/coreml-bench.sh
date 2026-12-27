@@ -14,9 +14,11 @@ cd "$dir"
 release=https://github.com/jobinlawrance/jellyfin-xray/releases/download/coreml-probe
 img=https://image.tmdb.org/t/p/w500
 
-echo "== X-Ray's command-line tool (about 50 MB)"
-curl -fL# -o xray-cli.tar.gz "$release/xray-cli-osx-arm64.tar.gz"
-rm -rf xray-cli && tar -xzf xray-cli.tar.gz
+if [ ! -x xray-cli/xray ]; then
+  echo "== X-Ray's command-line tool (about 50 MB)"
+  curl -fL# -o xray-cli.tar.gz "$release/xray-cli-osx-arm64.tar.gz"
+  rm -rf xray-cli && tar -xzf xray-cli.tar.gz
+fi
 
 # Jellyfin's own ffmpeg, as the plugin uses inside Jellyfin: other builds (mise, for one) can answer differently.
 if [ ! -x ffmpeg/ffprobe ]; then
