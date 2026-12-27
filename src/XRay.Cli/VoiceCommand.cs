@@ -55,6 +55,13 @@ internal static class VoiceCommand
         var voiceSamples = embedder.Embed(samples, speech, cancellationToken);
         Console.WriteLine($"Voice fingerprints: {voiceSamples.Count} with {model}, in {clock.Elapsed.TotalSeconds:F1} s");
 
+        Separation("as computed", voiceSamples);
+        if (!args.Contains("--no-centre"))
+        {
+            voiceSamples = Centre(voiceSamples);
+            Separation("centred on the title's average", voiceSamples);
+        }
+
         if (args.Contains("--enroll"))
         {
             Enroll(voiceSamples, faces, Option("similarity"));
@@ -126,6 +133,45 @@ internal static class VoiceCommand
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// What all voices in a title share (recording, room, music) is taken away, leaving what tells them apart.
+    /// </summary>
+    private static IReadOnlyList<VoiceSample> Centre(IReadOnlyList<VoiceSample> samples)
+    {
+        var mean = new float[samples[0].Embedding.Length];
+        foreach (var sample in samples)
+        {
+            VectorMath.AddScaled(mean, sample.Embedding, 1f / samples.Count);
+        }
+
+        return samples.Select(s =>
+        {
+            var centred = (float[])s.Embedding.Clone();
+            VectorMath.AddScaled(centred, mean, -1);
+            VectorMath.Normalize(centred);
+            return s with { Embedding = centred };
+        }).ToList();
+    }
+
+    /// <summary>Neighbouring windows of one stretch of speech are nearly always one voice; random pairs rarely are.</summary>
+    private static void Separation(string label, IReadOnlyList<VoiceSample> samples)
+    {
+        var neighbours = new List<float>();
+        for (var i = 1; i < samples.Count; i++)
+        {
+            if (samples[i].Time.Start - samples[i - 1].Time.Start < 1.0)
+            {
+                neighbours.Add(VectorMath.Dot(samples[i].Embedding, samples[i - 1].Embedding));
+            }
+        }
+
+        var random = new Random(1);
+        var pairs = Enumerable.Range(0, 5000).Select(_ => VectorMath.Dot(samples[random.Next(samples.Count)].Embedding, samples[random.Next(samples.Count)].Embedding)).ToList();
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"Fingerprints {label}: neighbours {neighbours.Average():F2} (n={neighbours.Count}), random pairs {pairs.Average():F2}, random pairs above 0.5: {pairs.Count(p => p > 0.5) / (double)pairs.Count:P0}, neighbours above 0.5: {neighbours.Count(p => p > 0.5) / (double)neighbours.Count:P0}"));
     }
 
     /// <summary>Learns voices from the faces and reports how much they name, and whether each half of the title agrees.</summary>
