@@ -39,9 +39,12 @@ public sealed record TitleOverview(
 public sealed record TitleVoices(int People, double Speech, double Named);
 
 /// <summary>An improvement, and how many analysed titles it would reach.</summary>
-/// <param name="Automatic">Titles it reaches at the next run (or, for a newer version, at the first run after updating).</param>
+/// <param name="Automatic">
+/// Titles it reaches without reading their video again: at the next run, or for a newer version, after updating.
+/// </param>
 /// <param name="AwaitingApproval">Titles whose video must be read again first, which waits for the admin.</param>
-public sealed record PendingImprovement(int Level, string Since, ImprovementNeeds Needs, string Summary, int Automatic, int AwaitingApproval);
+/// <param name="Queued">Titles whose video the admin agreed to have read again, waiting for or under analysis.</param>
+public sealed record PendingImprovement(int Level, string Since, ImprovementNeeds Needs, string Summary, int Automatic, int AwaitingApproval, int Queued);
 
 /// <summary>What improvements this version and newer ones bring to titles already analysed.</summary>
 /// <param name="Level">This version's level.</param>
@@ -69,6 +72,7 @@ public class LibraryOverview(AnalysisQueue queue, ResultStore store, ILibraryMan
         var all = Improvements.All.Concat(newer).ToList();
         var automatic = new Dictionary<int, int>();
         var waiting = new Dictionary<int, int>();
+        var queued = new Dictionary<int, int>();
         var rules = settings.Rules();
         foreach (var item in queue.Titles(settings.LibraryIds))
         {
@@ -81,7 +85,10 @@ public class LibraryOverview(AnalysisQueue queue, ResultStore store, ILibraryMan
             var update = ImprovementPlanner.Plan(all, result.Level, result.Voices?.Level, true, store.HasKeptData(item), settings.ApprovedLevel, settings.UseVoices);
             foreach (var improvement in update.Pending)
             {
-                var counts = update.Faces == FaceUpdate.AwaitingApproval && improvement.Needs != ImprovementNeeds.Voices ? waiting : automatic;
+                var counts = improvement.Needs == ImprovementNeeds.Voices ? automatic
+                    : update.Faces == FaceUpdate.AwaitingApproval ? waiting
+                    : update.Faces == FaceUpdate.Reanalyse ? queued
+                    : automatic;
                 counts[improvement.Level] = counts.GetValueOrDefault(improvement.Level) + 1;
             }
         }
@@ -92,7 +99,7 @@ public class LibraryOverview(AnalysisQueue queue, ResultStore store, ILibraryMan
             settings.ApprovedLevel,
             kept.Titles,
             kept.Bytes,
-            Describe(Improvements.All).Where(p => p.Automatic + p.AwaitingApproval > 0).ToList(),
+            Describe(Improvements.All).Where(p => p.Automatic + p.AwaitingApproval + p.Queued > 0).ToList(),
             Describe(newer).ToList());
 
         IEnumerable<PendingImprovement> Describe(IEnumerable<Improvement> improvements) => improvements.Select(i => new PendingImprovement(
@@ -101,7 +108,8 @@ public class LibraryOverview(AnalysisQueue queue, ResultStore store, ILibraryMan
             i.Needs,
             i.Summary,
             automatic.GetValueOrDefault(i.Level),
-            waiting.GetValueOrDefault(i.Level)));
+            waiting.GetValueOrDefault(i.Level),
+            queued.GetValueOrDefault(i.Level)));
     }
 
     /// <summary>Returns every title in the order they are analysed.</summary>

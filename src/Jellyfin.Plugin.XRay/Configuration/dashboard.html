@@ -786,9 +786,10 @@
         return count + (count === 1 ? ' title' : ' titles');
       }
 
-      function describeImprovement(list, text, automatic, waiting, afterUpdate) {
+      function describeImprovement(list, text, automatic, waiting, queued, afterUpdate) {
         var item = add(list, 'p', text + ' ');
         var parts = [];
+        if (queued) parts.push(titlesText(queued) + ' being analysed again');
         if (automatic) parts.push((afterUpdate ? 'after updating, ' : '') + titlesText(automatic) + (afterUpdate ? ' get it' : ' at the next run') + ', without reading the video');
         if (waiting) parts.push(titlesText(waiting) + ' only if analysed again');
         if (parts.length) add(item, 'span', parts.join('; ') + '.', 'xray-quiet');
@@ -804,13 +805,13 @@
           list.replaceChildren();
           var waiting = 0;
           report.Installed.forEach(function (i) {
-            describeImprovement(list, i.Summary, i.Automatic, i.AwaitingApproval, false);
+            describeImprovement(list, i.Summary, i.Automatic, i.AwaitingApproval, i.Queued, false);
             waiting = Math.max(waiting, i.AwaitingApproval);
           });
           if (report.Newer.length) {
             add(list, 'h3', 'In newer versions of X-Ray');
             report.Newer.forEach(function (i) {
-              describeImprovement(list, i.Since + ': ' + i.Summary, i.Automatic, i.AwaitingApproval, true);
+              describeImprovement(list, i.Since + ': ' + i.Summary, i.Automatic, i.AwaitingApproval, 0, true);
             });
             add(list, 'p', 'Update X-Ray under Dashboard → Plugins → Catalog.', 'xray-quiet');
           }

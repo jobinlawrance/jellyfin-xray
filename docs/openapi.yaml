@@ -477,7 +477,7 @@ components:
             Named: { type: number, example: 1660, description: "Seconds of it said by someone recognised." }
     Improvement:
       type: object
-      required: [Level, Since, Needs, Summary, Automatic, AwaitingApproval]
+      required: [Level, Since, Needs, Summary, Automatic, AwaitingApproval, Queued]
       properties:
         Level: { type: integer, minimum: 1, description: "Rises by one with each improvement." }
         Since: { type: string, example: "0.1.21", description: "The version that brought it." }
@@ -490,6 +490,7 @@ components:
         Summary: { type: string, description: "What it improves, in English." }
         Automatic: { type: integer, minimum: 0, description: "Titles it reaches without reading their video again: at the next run, or for a newer version, after updating." }
         AwaitingApproval: { type: integer, minimum: 0, description: "Titles it reaches only if they are analysed again, which waits for the admin." }
+        Queued: { type: integer, minimum: 0, description: "Titles the admin agreed to have analysed again, waiting for or under analysis." }
     Improvements:
       type: object
       required: [Level, ApprovedLevel, KeptTitles, KeptBytes, Installed, Newer]
