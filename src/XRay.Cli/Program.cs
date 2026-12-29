@@ -85,7 +85,11 @@ if (embedLines is not null && voiceModels is not null)
     var needed = lines.Select(l => double.Parse(l.Split(' ')[1], CultureInfo.InvariantCulture)).DefaultIfEmpty(0).Max() + 1;
     var pcm = await AudioReader.ReadAsync(ffmpeg, args[0], mix == "downmix" ? sourceTrack with { Channels = 1 } : sourceTrack, needed, cancellation.Token);
     using var sessionOptions = new Microsoft.ML.OnnxRuntime.SessionOptions { IntraOpNumThreads = Environment.ProcessorCount };
-    using var embedder = new VoiceEmbedder(Path.Combine(voiceModels, voiceModel ?? "campplus_sv_en_voxceleb_16k.onnx"), sessionOptions);
+    // A bare file name is in the models folder; anything with a folder in it is a path of its own.
+    var modelPath = voiceModel is null ? Path.Join(voiceModels, "campplus_sv_en_voxceleb_16k.onnx")
+        : Path.GetFileName(voiceModel) == voiceModel ? Path.Join(voiceModels, voiceModel)
+        : voiceModel;
+    using var embedder = new VoiceEmbedder(modelPath, sessionOptions);
     var written = new List<string>();
     foreach (var line in lines)
     {
