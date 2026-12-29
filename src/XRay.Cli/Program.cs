@@ -147,7 +147,7 @@ if (document.Voices is { } heard)
     Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {"(nobody recognised)",-24} {unnamed,34:F0} s"));
     foreach (var face in heard.Faces)
     {
-        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  face #{face.ClusterId} named {document.People[face.PersonId].Name} by voice ({face.Share:P0})"));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  face #{face.ClusterId} named {document.People[face.PersonId].Name} by voice ({face.Share:P0}){(face.Costume ? ", as a costume" : "")}"));
     }
 }
 

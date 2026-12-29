@@ -152,5 +152,9 @@ public sealed record XRayVoiceSegment(double Start, double End, int? PersonId, d
 public sealed record XRayVoice(int PersonId, int Seeds, byte[] Signature);
 
 /// <param name="Share">Of the time the face is on screen while someone speaks, how much is this person's voice.</param>
-public sealed record XRayFaceByVoice(int ClusterId, int PersonId, double Share);
+/// <param name="Costume">
+/// Named as a costume or mask: the face looks like nobody in the cast, but its wearer's voice is the one heard with it,
+/// and their part names two identities (such as "Peter Parker / Spider-Man"). Since version 0.1.21.
+/// </param>
+public sealed record XRayFaceByVoice(int ClusterId, int PersonId, double Share, bool Costume = false);
 
