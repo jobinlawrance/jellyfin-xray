@@ -21,9 +21,11 @@ public class ImprovementFeed(IApplicationPaths paths, IHttpClientFactory httpCli
     private const string Url = "https://github.com/jobinlawrance/jellyfin-xray/releases/latest/download/improvements.json";
     private static readonly TimeSpan MaxAge = TimeSpan.FromDays(1);
     private readonly SemaphoreSlim _lock = new(1, 1);
-    private DateTime _lastAttemptUtc = DateTime.MinValue;
 
     private string CachePath => Path.Combine(paths.DataPath, "xray", "improvements-latest.json");
+
+    // When the list was last asked for, whether or not that worked: its time of last change.
+    private string AttemptPath => CachePath + ".tried";
 
     /// <summary>Returns nothing when checking is turned off or the list can't be had.</summary>
     public async Task<IReadOnlyList<Improvement>> NewerAsync(CancellationToken cancellationToken)
@@ -36,17 +38,22 @@ public class ImprovementFeed(IApplicationPaths paths, IHttpClientFactory httpCli
         await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // A failed attempt waits a day too, whether or not an earlier list was had.
-            var lastTry = File.Exists(CachePath) ? File.GetLastWriteTimeUtc(CachePath) : DateTime.MinValue;
-            if (_lastAttemptUtc > lastTry)
-            {
-                lastTry = _lastAttemptUtc;
-            }
-
+            // A failed attempt waits a day too, also across restarts, whether or not an earlier list was had.
+            var lastTry = new[] { CachePath, AttemptPath }.Where(File.Exists).Select(File.GetLastWriteTimeUtc).DefaultIfEmpty(DateTime.MinValue).Max();
             if (DateTime.UtcNow - lastTry > MaxAge)
             {
-                _lastAttemptUtc = DateTime.UtcNow;
-                await DownloadAsync(cancellationToken).ConfigureAwait(false);
+                Directory.CreateDirectory(Path.GetDirectoryName(AttemptPath)!);
+                await File.WriteAllTextAsync(AttemptPath, string.Empty, CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    await DownloadAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    // The page was closed mid-way: that was no real attempt, so the next visit tries again.
+                    File.SetLastWriteTimeUtc(AttemptPath, lastTry == DateTime.MinValue ? DateTime.UnixEpoch : lastTry);
+                    throw;
+                }
             }
 
             if (!File.Exists(CachePath))

@@ -123,10 +123,30 @@ public sealed record XRaySummary(
         .Distinct()
         .Count();
 
+    /// <summary>Whether its faces can be named again without the video, as <c>XRayPipeline.CanRename</c> says.</summary>
+    public bool CanRename => !Preview && Clusters is { } faces && faces.All(face => face.Signature);
+
     public sealed record Person(string Name);
 
     /// <summary>The part of an <see cref="XRayCluster"/> that says whether viewers see its name.</summary>
-    public sealed record Face(int? PersonId, double Confidence);
+    /// <param name="Signature">Whether it has a signature; the signature itself is skipped unread.</param>
+    public sealed record Face(int? PersonId, double Confidence, [property: JsonConverter(typeof(PresenceConverter))] bool Signature = false);
+
+    /// <summary>Reads only whether a value is there.</summary>
+    private sealed class PresenceConverter : JsonConverter<bool>
+    {
+        public override bool HandleNull => true;
+
+        public override bool Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var present = reader.TokenType != JsonTokenType.Null;
+            reader.Skip();
+            return present;
+        }
+
+        public override void Write(Utf8JsonWriter writer, bool value, JsonSerializerOptions options)
+            => throw new NotSupportedException("Summaries are only read.");
+    }
 
     /// <summary>The part of <see cref="XRayVoices"/> that says voices were listened to, and how it went.</summary>
     public sealed record Heard(double Speech, double NamedSpeech, IReadOnlyList<Voice> People, int Level = 0);

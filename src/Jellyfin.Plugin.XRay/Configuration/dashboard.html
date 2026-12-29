@@ -799,8 +799,13 @@
         if (parts.length) add(item, 'span', parts.join('; ') + '.', 'xray-quiet');
       }
 
+      // Only the latest of overlapping requests is shown.
+      var improvementsAsked = 0;
+
       function loadImprovements() {
+        var asked = ++improvementsAsked;
         return ApiClient.getJSON(ApiClient.getUrl('XRay/Improvements')).then(function (report) {
+          if (asked !== improvementsAsked) return;
           improvementLevel = report.Level;
           find('XRayKeptSize').textContent = report.KeptTitles
             ? 'Kept for ' + titlesText(report.KeptTitles) + ', ' + megabytes(report.KeptBytes) + '.'

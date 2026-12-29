@@ -98,7 +98,7 @@ public class AnalysisTask(
                     Improvements.All,
                     result.Level,
                     result.Voices?.Level,
-                    true,
+                    result.CanRename,
                     store.HasKeptData(item),
                     store.HasKeptFrames(item),
                     settings.ApprovedLevel,
@@ -343,7 +343,9 @@ public class AnalysisTask(
             {
                 if (await pipeline.RedetectAsync(document, request, progress, cancellationToken).ConfigureAwait(false) is not { } improved)
                 {
+                    // Dropped, so the next plan doesn't try them again but waits for the video to be read.
                     logger.LogInformation("{Name}: its kept frames can't be used, so it waits to be analysed again", item.Name);
+                    store.DeleteKeptFrames(item);
                     return TitleOutcome.Skipped;
                 }
 
@@ -353,8 +355,10 @@ public class AnalysisTask(
             {
                 if (await pipeline.ReconcludeAsync(document, request, cancellationToken).ConfigureAwait(false) is not { } improved)
                 {
-                    // Gone since the run began, or from older models: then the video must be read again.
+                    // Gone since the run began, from another file or not covering the title: dropped, so the next plan
+                    // doesn't try it again but looks at kept frames, or waits for the video to be read.
                     logger.LogInformation("{Name}: its kept analysis data can't be used, so it waits to be analysed again", item.Name);
+                    store.DeleteKeptData(item);
                     return TitleOutcome.Skipped;
                 }
 
@@ -366,11 +370,16 @@ public class AnalysisTask(
                 && await store.LoadAsync(item, cancellationToken).ConfigureAwait(false) is { Preview: false } saved)
             {
                 var heard = await pipeline.AddVoicesAsync(saved with { Voices = null }, request, cancellationToken).ConfigureAwait(false);
-                if (!await SaveVoicesAsync(item, saved, heard, cancellationToken).ConfigureAwait(false) && update.Faces == FaceUpdate.None)
+                if (!await SaveVoicesAsync(item, saved, heard, cancellationToken).ConfigureAwait(false) && !FacesChanged(update))
                 {
                     // Only voices were to change, and they didn't: it is tried again at the next run.
                     return TitleOutcome.Failed;
                 }
+            }
+            else if (update.Relisten && !listen && !FacesChanged(update))
+            {
+                // Voices were to be learned again, but the voice models couldn't be had.
+                return TitleOutcome.Failed;
             }
 
             return TitleOutcome.Finished;
@@ -407,6 +416,8 @@ public class AnalysisTask(
             return TitleOutcome.Failed;
         }
     }
+
+    private static bool FacesChanged(TitleUpdate update) => update.Faces is not (FaceUpdate.None or FaceUpdate.AwaitingApproval);
 
     private async Task<bool> SaveVoicesAsync(Video item, XRayDocument learnedFrom, XRayDocument heard, CancellationToken cancellationToken)
     {

@@ -187,6 +187,18 @@ public class ImprovementTests
         }
     }
 
+    [Fact]
+    public void SummaryTellsWhetherFacesCanBeNamedAgain()
+    {
+        static XRaySummary Read(string clusters) => JsonSerializer.Deserialize<XRaySummary>(
+            $$"""{"version":1,"preview":false,"generatedAt":"2026-12-01T00:00:00Z","media":{"size":1,"modifiedUtc":"2026-12-01T00:00:00Z"},"people":[],"clusters":{{clusters}}}""",
+            XRayDocument.JsonOptions)!;
+
+        Assert.True(Read("""[{"personId":1,"confidence":0.9,"signature":"AAAA"},{"confidence":0,"signature":"AAAA"}]""").CanRename);
+        Assert.False(Read("""[{"personId":1,"confidence":0.9,"signature":"AAAA"},{"confidence":0}]""").CanRename);
+        Assert.False(Read("""[{"personId":1,"confidence":0.9,"signature":null}]""").CanRename);
+    }
+
     private static TitleUpdate Plan(
         IReadOnlyList<Improvement> improvements,
         int level,

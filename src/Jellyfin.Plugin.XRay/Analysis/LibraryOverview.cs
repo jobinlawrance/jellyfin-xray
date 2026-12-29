@@ -90,7 +90,7 @@ public class LibraryOverview(AnalysisQueue queue, ResultStore store, ILibraryMan
                 all,
                 result.Level,
                 result.Voices?.Level,
-                true,
+                result.CanRename,
                 store.HasKeptData(item),
                 store.HasKeptFrames(item),
                 settings.ApprovedLevel,

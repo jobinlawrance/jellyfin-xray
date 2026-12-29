@@ -65,6 +65,12 @@ public class ResultStore(IApplicationPaths paths, ILogger<ResultStore> logger)
     /// </summary>
     public string FramesPath(BaseItem item) => XRayPipeline.FramesPathOf(ProgressPath(item))!;
 
+    /// <summary>Drops a title's kept analysis data, as when it can't be used.</summary>
+    public void DeleteKeptData(BaseItem item) => File.Delete(ProgressPath(item));
+
+    /// <summary>Drops a title's kept frames, as when they can't be used.</summary>
+    public void DeleteKeptFrames(BaseItem item) => File.Delete(FramesPath(item));
+
     /// <summary>Whether the title's frames were kept, so newer models can look at them without the video.</summary>
     public bool HasKeptFrames(BaseItem item) => File.Exists(FramesPath(item));
 
