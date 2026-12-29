@@ -56,7 +56,10 @@ public sealed class VoiceMatcher
     /// <summary>Its wearer's voice leads in at least this many scenes it is seen in.</summary>
     public int MinCostumeScenes { get; init; } = 3;
 
-    /// <summary>And in this many times as many scenes as anyone else's.</summary>
+    /// <summary>
+    /// And in this many times as many scenes as anyone else's whose part names two identities. Others are not counted:
+    /// they are mostly whoever talks to the costume (in Spider-Man, Zendaya's voice led 3 of the mask's scenes).
+    /// </summary>
     public double MinCostumeLead { get; init; } = 2;
 
     /// <summary>
@@ -303,14 +306,17 @@ public sealed class VoiceMatcher
                 continue;
             }
 
-            var leader = candidates
+            var heard = candidates
                 .Select(p => (Person: p, Time: Overlap(Without(inScene, people.GetValueOrDefault(p) ?? []), byPerson[p])))
                 .Where(x => x.Time >= MinCostumeSceneSpeech)
                 .OrderByDescending(x => x.Time)
-                .FirstOrDefault();
-            if (leader.Time > 0)
+                .Take(2)
+                .ToList();
+
+            // A tie leads nowhere: the cast order must not decide it.
+            if (heard.Count > 0 && (heard.Count == 1 || heard[0].Time > heard[1].Time))
             {
-                leads[leader.Person] = leads.GetValueOrDefault(leader.Person) + 1;
+                leads[heard[0].Person] = leads.GetValueOrDefault(heard[0].Person) + 1;
             }
         }
 

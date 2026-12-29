@@ -163,6 +163,26 @@ public sealed class VoiceMatcherTests
             f => f is { ClusterId: 3, PersonId: 1, Costume: true });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DoesNotNameACostumeWhenTwoWearersTieInEveryScene(bool reversed)
+    {
+        // Bob and Alice, both with two identities, speak equally long in each of three scenes with the mask.
+        var faces = Costumed("Peter Parker / Spider-Man", "Natasha Romanoff / Black Widow", (100, 120), (160, 180), (220, 240));
+        if (reversed)
+        {
+            faces = faces with { People = [.. faces.People.Reverse()] };
+        }
+
+        var samples = Speak(Alice, 0, 20).Concat(Speak(Bob, 30, 50))
+            .Concat(Speak(Bob, 100, 110)).Concat(Speak(Alice, 110, 120))
+            .Concat(Speak(Bob, 160, 170)).Concat(Speak(Alice, 170, 180))
+            .Concat(Speak(Bob, 220, 230)).Concat(Speak(Alice, 230, 240)).ToList();
+
+        Assert.Empty(new VoiceMatcher().Match(samples, faces, 0, null, 100).Faces);
+    }
+
     [Fact]
     public void DoesNotNameACostumeWhenTwoWearersLeadAsOften()
     {

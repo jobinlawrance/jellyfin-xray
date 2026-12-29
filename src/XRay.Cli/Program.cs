@@ -81,11 +81,13 @@ if (embedLines is not null && voiceModels is not null)
     // "start end label base64(float32[])". --mix=centre (default) or downmix; --voice-model picks the model file.
     var sourceTrack = AudioReader.Choose(await AudioReader.ListTracksAsync(ffmpeg, args[0], cancellation.Token), language)!;
     // One channel claimed makes the filter pass through, and ffmpeg's own downmix keeps every channel.
-    var pcm = await AudioReader.ReadAsync(ffmpeg, args[0], mix == "downmix" ? sourceTrack with { Channels = 1 } : sourceTrack, 9000, cancellation.Token);
+    var lines = await File.ReadAllLinesAsync(embedLines, cancellation.Token);
+    var needed = lines.Select(l => double.Parse(l.Split(' ')[1], CultureInfo.InvariantCulture)).DefaultIfEmpty(0).Max() + 1;
+    var pcm = await AudioReader.ReadAsync(ffmpeg, args[0], mix == "downmix" ? sourceTrack with { Channels = 1 } : sourceTrack, needed, cancellation.Token);
     using var sessionOptions = new Microsoft.ML.OnnxRuntime.SessionOptions { IntraOpNumThreads = Environment.ProcessorCount };
     using var embedder = new VoiceEmbedder(Path.Combine(voiceModels, voiceModel ?? "campplus_sv_en_voxceleb_16k.onnx"), sessionOptions);
     var written = new List<string>();
-    foreach (var line in await File.ReadAllLinesAsync(embedLines, cancellation.Token))
+    foreach (var line in lines)
     {
         var parts = line.Split(' ');
         var from = (int)(double.Parse(parts[0], CultureInfo.InvariantCulture) * 16000);
@@ -101,7 +103,7 @@ if (embedLines is not null && voiceModels is not null)
         written.Add(line + " " + Convert.ToBase64String(System.Runtime.InteropServices.MemoryMarshal.AsBytes(embedding.AsSpan())));
     }
 
-    await File.WriteAllLinesAsync(embedLines + "." + (voiceModel ?? "campplus") + "." + (mix ?? "centre") + ".out", written, cancellation.Token);
+    await File.WriteAllLinesAsync(embedLines + "." + Path.GetFileName(voiceModel ?? "campplus") + "." + (mix ?? "centre") + ".out", written, cancellation.Token);
     Console.WriteLine($"{written.Count} lines embedded");
     return 0;
 }
