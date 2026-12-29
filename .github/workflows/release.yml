@@ -51,4 +51,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ./release-notes.sh "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/manifest.json --notes-file "$RUNNER_TEMP/notes.md"
+          # improvements.json tells servers on older versions what updating would bring.
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/manifest.json src/XRay.Core/Models/improvements.json --notes-file "$RUNNER_TEMP/notes.md"
