@@ -44,10 +44,23 @@ with Apple silicon. ARM64 Linux and Windows are new and recognise faces on the C
 the plugin carries only the one for 64-bit Intel/AMD Linux, to stay small. Jellyfin 12.0 to 12.3 are offered the build
 for 10.11 instead, which should work but is not tested there: update Jellyfin to 12.4 to get the one made for 12.
 
-1. In Jellyfin, add the repository `https://www.iamparadox.dev/jellyfin/plugins/manifest.json` and install
-   **File Transformation**. X-Ray uses it to add its panel to the web player.
-2. Add the repository `https://github.com/jobinlawrance/jellyfin-xray/releases/latest/download/manifest.json` and
-   install **X-Ray**. Jellyfin 12 lists plugins you have not installed under **Available**.
+X-Ray needs **two repositories**: one for File Transformation, which it builds on, and its own. Add both under
+**Dashboard → Plugins → Repositories**.
+
+1. Add the File Transformation repository and install **File Transformation**. X-Ray uses it to add its panel to the
+   web player. This repository does not have X-Ray.
+
+   ```
+   https://www.iamparadox.dev/jellyfin/plugins/manifest.json
+   ```
+
+2. Add X-Ray's own repository, as a second entry, and install **X-Ray**. Jellyfin 12 lists plugins you have not
+   installed under **Available**.
+
+   ```
+   https://github.com/jobinlawrance/jellyfin-xray/releases/latest/download/manifest.json
+   ```
+
 3. Restart Jellyfin, open **X-Ray** in the dashboard's side menu, choose the libraries to analyse under **Settings** and
    save.
 4. Click **Analyse now**, or wait: analysis also runs at 2:00 every night. The same page shows what it is doing and
