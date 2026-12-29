@@ -1,7 +1,8 @@
 # Hardware testers
 
-GitHub's build machines have no GPU, so X-Ray's graphics card support can only be tested on real machines. Testers run
-X-Ray's own end-to-end test on their hardware when a build needs it, and paste the report back.
+GitHub's build machines have no GPU and are not real ARM boards, so X-Ray's graphics card and board support can only be
+tested on real machines. Testers run X-Ray's own end-to-end test on their hardware when a build needs it, and paste the
+report back.
 
 ## What we need most
 
@@ -9,10 +10,10 @@ X-Ray's own end-to-end test on their hardware when a build needs it, and paste t
 |---|---|
 | NVIDIA cards (driver 580 or newer) | Face recognition with CUDA is built but has never run on a real card ([#8](https://github.com/jobinlawrance/jellyfin-xray/issues/8)) |
 | ARM Linux (Raspberry Pi, NAS) | Tested only on GitHub's ARM64 machines so far, not on a real board ([#15](https://github.com/jobinlawrance/jellyfin-xray/issues/15)) |
-| Apple silicon Macs | Tested on the maintainer's M1 Pro, on the CPU and on Apple's GPU and Neural Engine through CoreML ([#25](https://github.com/jobinlawrance/jellyfin-xray/issues/25)). Other chips (M2 to M4, base and Max) still help |
+| Apple silicon Macs running Jellyfin natively | Tested on the maintainer's M1 Pro, on the CPU and on Apple's GPU and Neural Engine through CoreML ([#25](https://github.com/jobinlawrance/jellyfin-xray/issues/25)). Other chips (M2 to M4, base and Max) still help, tested by hand for now (see below) |
 | Rockchip boards (RK3588, RK3568) | Video decoding on the chip's video engine is planned ([#28](https://github.com/jobinlawrance/jellyfin-xray/issues/28)); a test on the CPU now gives the baseline |
 | AMD cards | Video decoding works; face recognition on the GPU through Vulkan is being built ([#38](https://github.com/jobinlawrance/jellyfin-xray/issues/38)), so more cards than one help |
-| Windows with any GPU | Windows recognises faces on the CPU only |
+| Windows, Jellyfin installed natively | Faces are recognised on the CPU only, and so far only GitHub's Windows machines have run it. A real server helps, tested by hand for now (see below) |
 | Intel GPUs | Already tested, but more generations help catch regressions |
 
 ## How to test a build
@@ -22,10 +23,15 @@ You need Docker, Python 3 and curl (and NVIDIA's container toolkit for NVIDIA ca
 ```sh
 git clone https://github.com/jobinlawrance/jellyfin-xray.git
 cd jellyfin-xray
-tools/hardware-test.sh --gpu amd                    # or intel, nvidia, none
-tools/hardware-test.sh --gpu none                   # Macs, Rockchip and other ARM boards, for now
+tools/hardware-test.sh --gpu amd                    # or intel, nvidia
+tools/hardware-test.sh --gpu none                   # Rockchip and other ARM boards, or any machine without a GPU
 tools/hardware-test.sh --gpu nvidia --zip <url>     # a test build linked from an issue
 ```
+
+The script runs Jellyfin's Linux Docker image. On a Mac or a Windows PC, Docker runs that in a Linux virtual machine,
+so it tests the Linux build, not X-Ray on a Jellyfin installed on macOS or Windows. Until the script can test those
+(a Mac mode is planned), install the build in your own Jellyfin, let it analyse a title, and paste the plugin's
+diagnostics (**Dashboard → Plugins → X-Ray → Settings → Report a problem**) into a Hardware test issue.
 
 The script:
 
