@@ -33,7 +33,11 @@ public sealed class VoiceAnalyzer : IDisposable
         }
     }
 
-    /// <summary>Voice samples across the audio, centred on the title's average, and the seconds of speech found.</summary>
+    /// <summary>
+    /// Voice samples across the audio, and the seconds of speech found. Not centred on the title's average: the lead
+    /// speaks most, so that average is largely their voice, and taking it away left Tom Holland recognised in 6% of
+    /// his captioned lines in Spider-Man: Brand New Day, against 28% without.
+    /// </summary>
     /// <param name="audio">16 kHz mono, 16-bit.</param>
     /// <param name="pause">Called now and then with the time worked, to give way to others.</param>
     public async Task<(IReadOnlyList<VoiceSample> Samples, double Speech)> ListenAsync(
@@ -43,7 +47,7 @@ public sealed class VoiceAnalyzer : IDisposable
     {
         var speech = await _detector.DetectAsync(audio, pause, cancellationToken).ConfigureAwait(false);
         var samples = await _embedder.EmbedAsync(audio, speech, pause, cancellationToken).ConfigureAwait(false);
-        return (Centre(samples), speech.Sum(range => range.Duration));
+        return (samples, speech.Sum(range => range.Duration));
     }
 
     public void Dispose()
@@ -51,31 +55,5 @@ public sealed class VoiceAnalyzer : IDisposable
         _embedder.Dispose();
         _detector.Dispose();
         _options.Dispose();
-    }
-
-    /// <summary>
-    /// What all voices in a title share (recording, room, music) is taken away, leaving what tells them apart. On
-    /// Charade this separated voices clearly better.
-    /// </summary>
-    internal static IReadOnlyList<VoiceSample> Centre(IReadOnlyList<VoiceSample> samples)
-    {
-        if (samples.Count == 0)
-        {
-            return samples;
-        }
-
-        var mean = new float[samples[0].Embedding.Length];
-        foreach (var sample in samples)
-        {
-            VectorMath.AddScaled(mean, sample.Embedding, 1f / samples.Count);
-        }
-
-        return samples.Select(s =>
-        {
-            var centred = (float[])s.Embedding.Clone();
-            VectorMath.AddScaled(centred, mean, -1);
-            VectorMath.Normalize(centred);
-            return s with { Embedding = centred };
-        }).ToList();
     }
 }

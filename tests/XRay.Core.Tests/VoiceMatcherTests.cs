@@ -105,16 +105,18 @@ public sealed class VoiceMatcherTests
     }
 
     [Fact]
-    public void CentringRemovesWhatAllVoicesShare()
+    public void LearnsOnlyWhileNoOtherFaceIsSeen()
     {
-        var shared = Unit(0, 0, 0, 1);
-        var samples = new[] { Mix(Alice, shared), Mix(Bob, shared) }
-            .Select((e, i) => new VoiceSample(new TimeRange(i, i + 1), e)).ToList();
+        // Bob is seen alone only while an unrecognised face is beside him, whose voice (Carol's) is the one heard.
+        var faces = Document(
+            Cluster(1, 0, 0.9, (0, 20)),
+            Cluster(2, 1, 0.9, (30, 50)),
+            Cluster(3, null, 0, (30, 50)));
+        var samples = Speak(Alice, 0, 20).Concat(Speak(Carol, 30, 50)).ToList();
 
-        var centred = VoiceAnalyzer.Centre(samples);
+        var voices = new VoiceMatcher().Match(samples, faces, 0, null, 40);
 
-        Assert.True(VectorMath.Dot(samples[0].Embedding, samples[1].Embedding) > 0.5);
-        Assert.True(VectorMath.Dot(centred[0].Embedding, centred[1].Embedding) < 0);
+        Assert.Equal([0], voices.People.Select(p => p.PersonId));
     }
 
     private static IEnumerable<VoiceSample> Speak(float[] voice, double from, double to)
@@ -126,13 +128,6 @@ public sealed class VoiceMatcherTests
             VectorMath.Normalize(noisy);
             yield return new VoiceSample(new TimeRange(t, t + 1.5), noisy);
         }
-    }
-
-    private static float[] Mix(float[] a, float[] b)
-    {
-        var mixed = a.Zip(b, (x, y) => x + (2 * y)).ToArray();
-        VectorMath.Normalize(mixed);
-        return mixed;
     }
 
     private static float[] Unit(params float[] values)

@@ -54,7 +54,7 @@ public sealed class VoiceMatcher
             .Where(c => c.IsShown(MinFaceConfidence))
             .GroupBy(c => c.PersonId!.Value)
             .ToDictionary(g => g.Key, g => TimeRange.Merge(g.SelectMany(c => c.Appearances), 1e-6));
-        var voices = Learn(samples, OnScreen(samples, people));
+        var voices = Learn(samples, OnScreen(samples, people), FacesOnScreen(samples, faces));
         var segments = Segments(samples, voices);
         return new XRayVoices(
             audioTrack,
@@ -96,12 +96,42 @@ public sealed class VoiceMatcher
                 .ToList())
             .ToList();
 
-    internal IReadOnlyList<LearnedVoice> Learn(IReadOnlyList<VoiceSample> samples, IReadOnlyList<IReadOnlyList<int>> onScreen)
+    /// <summary>How many faces, named or not, cover at least half of each sample.</summary>
+    internal static IReadOnlyList<int> FacesOnScreen(IReadOnlyList<VoiceSample> samples, XRayDocument faces)
+    {
+        var counts = new int[samples.Count];
+        var order = Enumerable.Range(0, samples.Count).OrderBy(i => samples[i].Time.Start).ToArray();
+        var starts = order.Select(i => samples[i].Time.Start).ToArray();
+        foreach (var cluster in faces.Clusters)
+        {
+            foreach (var seen in TimeRange.Merge(cluster.Appearances, 1e-6))
+            {
+                // Samples are short, so only those starting near this appearance can overlap it by half.
+                var first = Array.BinarySearch(starts, seen.Start - 5);
+                for (var k = first < 0 ? ~first : first; k < order.Length && samples[order[k]].Time.Start < seen.End; k++)
+                {
+                    var time = samples[order[k]].Time;
+                    if (Math.Min(time.End, seen.End) - Math.Max(time.Start, seen.Start) >= time.Duration / 2)
+                    {
+                        counts[order[k]]++;
+                    }
+                }
+            }
+        }
+
+        return counts;
+    }
+
+    /// <param name="faces">How many faces, named or not, are on screen during each sample.</param>
+    internal IReadOnlyList<LearnedVoice> Learn(IReadOnlyList<VoiceSample> samples, IReadOnlyList<IReadOnlyList<int>> onScreen, IReadOnlyList<int> faces)
     {
         var voices = new List<LearnedVoice>();
+
+        // Only while nobody else at all is seen: with an unrecognised face beside them, the voice was often that
+        // face's. In Spider-Man that cut wrong names for a voice-only role from 66% of its lines to 10%.
         var seedsByPerson = samples
-            .Select((sample, i) => (Sample: sample, Visible: onScreen[i]))
-            .Where(x => x.Visible.Count == 1)
+            .Select((sample, i) => (Sample: sample, Visible: onScreen[i], Faces: faces[i]))
+            .Where(x => x.Visible.Count == 1 && x.Faces <= 1)
             .GroupBy(x => x.Visible[0], x => x.Sample);
         foreach (var group in seedsByPerson.OrderBy(g => g.Key))
         {
