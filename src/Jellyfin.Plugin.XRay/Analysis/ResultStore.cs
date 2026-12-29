@@ -77,12 +77,11 @@ public class ResultStore(IApplicationPaths paths, ILogger<ResultStore> logger)
     /// </summary>
     public void DeleteDataOlderThan(BaseItem item, DateTimeOffset generatedAt)
     {
-        foreach (var path in new[] { ProgressPath(item), FramesPath(item) })
+        var stale = new[] { ProgressPath(item), FramesPath(item) }
+            .Where(path => File.Exists(path) && File.GetLastWriteTimeUtc(path) <= generatedAt.UtcDateTime);
+        foreach (var path in stale)
         {
-            if (File.Exists(path) && File.GetLastWriteTimeUtc(path) <= generatedAt.UtcDateTime)
-            {
-                File.Delete(path);
-            }
+            File.Delete(path);
         }
     }
 

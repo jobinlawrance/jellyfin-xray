@@ -319,14 +319,14 @@
           case 'LoadingModels': return ['Getting face recognition ready', '', null];
           default:
             if (!run.Title) return ['Moving to the next title', '', null];
-            if (run.Stage === 'UpdatingNames') return ['Updating names in ' + run.Title, 'Its cast has grown since it was analysed.', null];
-            if (run.Stage === 'Improving') return ['Improving ' + run.Title, 'Bringing this version\'s improvements to it, without reading the video.', null];
-            if (run.Stage === 'ListeningForVoices') return ['Listening for voices in ' + run.Title, 'Its faces were done before voices were turned on, or its names have changed.', null];
             if (run.WaitingForPlayback) {
               return ['Paused while someone is watching',
                 Math.floor(run.TitleProgress * 100) + '% through ' + run.Title + '. Carries on by itself when playback stops; you can change this under Settings.',
                 run.TitleProgress];
             }
+            if (run.Stage === 'UpdatingNames') return ['Updating names in ' + run.Title, 'Its cast has grown since it was analysed.', null];
+            if (run.Stage === 'Improving') return ['Improving ' + run.Title, 'Bringing this version\'s improvements to it, without reading the video.', null];
+            if (run.Stage === 'ListeningForVoices') return ['Listening for voices in ' + run.Title, 'Its faces were done before voices were turned on, or its names have changed.', null];
             return [(run.Stage === 'Previewing' ? 'Quick look at ' : 'Analysing ') + run.Title,
               Math.floor(run.TitleProgress * 100) + '% on the ' + (run.UsesGpu ? 'GPU' : 'CPU') + ', running for ' +
               time((Date.now() - Date.parse(run.TitleStartedUtc)) / 1000) + '.',
@@ -856,6 +856,8 @@
         if (titles && key === titlesKey) return null;
         return ApiClient.getJSON(ApiClient.getUrl('XRay/Titles')).then(function (found) {
           titles = found;
+          // A run that has ended may have improved titles, or kept more data.
+          if (titlesKey && task.State === 'Idle') loadImprovements();
           titlesKey = key;
           showVoiceSummary();
           // A finished title may have left fixes behind.

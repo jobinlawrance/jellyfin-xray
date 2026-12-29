@@ -101,7 +101,7 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             logger.LogInformation("{Path}: carrying on from {Time:F0} s", request.MediaPath, log.Frames[^1].Time);
         }
 
-        using var frames = request.KeepFrames && FramesPathOf(request.ProgressPath) is { } framesPath ? FrameStore.Open(framesPath, media) : null;
+        using var frames = KeptFramesFor(request, log, media);
 
         var recording = Voices is not null && request.Audio is not null ? new AudioRecording(AudioFolder(request)) : null;
         if (log.Frames.Count == 0)
@@ -214,14 +214,37 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             (width, height) = frames.Read().Select(f => (f.Width, f.Height)).First();
         }
 
-        // What the current models saw replaces what older ones did, for later improvements to build on.
+        var result = await ConcludeAsync(request, media, previous.Duration, seen, references, width, height, cancellationToken).ConfigureAwait(false);
+
+        // What the current models saw replaces what older ones did, for later improvements to build on. Only now, so
+        // a stop before here carries on from the redo log.
         File.Move(redoPath, request.ProgressPath!, overwrite: true);
         logger.LogInformation(
             "{Path}: {Frames} kept frames looked at again in {Seconds:F1} s",
             request.MediaPath,
             seen.Count,
             Stopwatch.GetElapsedTime(started).TotalSeconds);
-        return await ConcludeAsync(request, media, previous.Duration, seen, references, width, height, cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    // Frames are kept only from the start: carrying on a run begun without keeping them would keep only the rest,
+    // and looking at those again would lose what was found in the first part.
+    private static FrameStore? KeptFramesFor(AnalysisRequest request, WatchLog log, MediaFingerprint media)
+    {
+        if (!request.KeepFrames || FramesPathOf(request.ProgressPath) is not { } path)
+        {
+            return null;
+        }
+
+        var frames = FrameStore.Open(path, media);
+        if (log.Frames.Count > 0 && (frames.Times.Count == 0 || frames.Times[0] > log.Frames[0].Time))
+        {
+            frames.Dispose();
+            File.Delete(path);
+            return null;
+        }
+
+        return frames;
     }
 
     /// <summary>Where frames kept for <paramref name="progressPath"/> are.</summary>

@@ -131,6 +131,13 @@ public class MediaTests
             Assert.Equal(whole.Clusters.Single().Appearances, document.Clusters.Single().Appearances);
             Assert.Equal(whole.Scenes, document.Scenes);
 
+            // Keeping frames turned on while carrying on would keep only the rest, so none are kept.
+            File.Delete(progress);
+            await Assert.ThrowsAsync<OperationCanceledException>(
+                () => new XRayPipeline(new CountingAnalyzer { StopAfter = 4 }, new FfmpegOptions(), NullLogger.Instance).AnalyzeAsync(request, null, default));
+            await new XRayPipeline(new CountingAnalyzer(), new FfmpegOptions(), NullLogger.Instance).AnalyzeAsync(request with { KeepFrames = true }, null, default);
+            Assert.False(File.Exists(XRayPipeline.FramesPathOf(progress)));
+
             // A different file must not inherit anything.
             File.SetLastWriteTimeUtc(video.Path, DateTime.UnixEpoch);
             var replaced = new CountingAnalyzer();

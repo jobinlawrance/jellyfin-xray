@@ -41,6 +41,7 @@ public static class ImprovementPlanner
     /// <param name="level">The result's <see cref="XRayDocument.Level"/>.</param>
     /// <param name="voicesLevel">Its <see cref="XRayVoices.Level"/>, or null without voices.</param>
     /// <param name="canRename">The result saved its faces' signatures (version 0.1.8 or newer).</param>
+    /// <summary>Works out what bringing a result up to date takes.</summary>
     /// <param name="hasKeptData">The analysis data of the title was kept.</param>
     /// <param name="hasKeptFrames">Its frames were kept.</param>
     /// <param name="approvedLevel">The admin agreed to read the video again for improvements up to this level.</param>

@@ -60,6 +60,11 @@ public static class Improvements
             throw new JsonException($"Unknown format {file.Format} of the list of improvements.");
         }
 
+        if (file.Improvements is null || file.Improvements.Any(i => i is null || i.Summary is null || i.Since is null))
+        {
+            throw new JsonException("The list of improvements has missing entries.");
+        }
+
         return file.Improvements.OrderBy(i => i.Level).ToList();
     }
 

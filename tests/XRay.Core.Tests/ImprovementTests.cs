@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using XRay.Core.Imaging;
+using XRay.Core.Media;
 using XRay.Core.Models;
 
 namespace XRay.Core.Tests;
@@ -21,9 +22,16 @@ public class ImprovementTests
         Assert.All(Improvements.All, i => Assert.False(string.IsNullOrWhiteSpace(i.Summary)));
     }
 
-    [Fact]
-    public void RefusesAListInAnUnknownFormat()
-        => Assert.Throws<JsonException>(() => Improvements.Parse(new MemoryStream(Encoding.UTF8.GetBytes("""{"format":2,"improvements":[]}"""))));
+    [Theory]
+    [InlineData("""{"format":2,"improvements":[]}""")]
+    [InlineData("""{"format":1,"improvements":null}""")]
+    [InlineData("""{"format":1,"improvements":[null]}""")]
+    [InlineData("""{"format":1,"improvements":[{"level":1,"needs":"Faces"}]}""")]
+    public void RefusesAListItCantUse(string json)
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        Assert.Throws<JsonException>(() => Improvements.Parse(stream));
+    }
 
     [Fact]
     public void LeavesAnUpToDateResultAlone()
@@ -126,6 +134,15 @@ public class ImprovementTests
         Assert.True(FrameStore.Covers(Enumerable.Range(0, 2700).Select(i => i * 2.0).ToList(), 5400));
         Assert.False(FrameStore.Covers(Enumerable.Range(1000, 1700).Select(i => i * 2.0).ToList(), 5400));
         Assert.False(FrameStore.Covers([], 5400));
+        Assert.False(FrameStore.Covers(Enumerable.Range(30, 30).Select(i => i * 2.0).ToList(), 120)); // Kept from halfway.
+    }
+
+    [Fact]
+    public void DoesNotTakeAShortTitleStoppedEarlyForComplete()
+    {
+        var first = new WatchedFrame(0, new FrameLook([], []), []);
+        Assert.False(WatchLog.Covers([first], 60));
+        Assert.True(WatchLog.Covers([first, first with { Time = 56 }], 60));
     }
 
     [Fact]

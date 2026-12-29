@@ -14,6 +14,8 @@ internal sealed class FrameStore : IDisposable
     // Changes whenever the layout or the size of kept frames does.
     private const string Format = "xray-frames-1";
     private const int Quality = 75;
+    private const double MaxStart = 15;
+    private const double MaxGap = 60;
 
     private readonly FileStream _stream;
     private readonly BinaryWriter _writer;
@@ -34,13 +36,14 @@ internal sealed class FrameStore : IDisposable
     /// </summary>
     public static bool Covers(IReadOnlyList<double> times, double duration)
     {
-        var slack = Math.Max(60, duration * 0.05);
+        // Frames are at most a few seconds apart, the first at the very start.
         return times.Count > 0
-            && times[0] <= slack
-            && times[^1] >= duration - slack
-            && times.Zip(times.Skip(1), (a, b) => b - a).DefaultIfEmpty(0).Max() <= Math.Max(300, slack);
+            && times[0] <= Math.Min(MaxStart, duration * 0.1)
+            && times[^1] >= duration - WatchLog.EndSlack(duration)
+            && times.Zip(times.Skip(1), (a, b) => b - a).DefaultIfEmpty(0).Max() <= MaxGap;
     }
 
+    /// <summary>Opens the frames kept at <paramref name="path"/>, or starts keeping them there.</summary>
     /// <param name="media">The file the frames are from. Frames of any other are discarded.</param>
     public static FrameStore Open(string path, MediaFingerprint media)
     {

@@ -366,7 +366,11 @@ public class AnalysisTask(
                 && await store.LoadAsync(item, cancellationToken).ConfigureAwait(false) is { Preview: false } saved)
             {
                 var heard = await pipeline.AddVoicesAsync(saved with { Voices = null }, request, cancellationToken).ConfigureAwait(false);
-                await SaveVoicesAsync(item, saved, heard, cancellationToken).ConfigureAwait(false);
+                if (!await SaveVoicesAsync(item, saved, heard, cancellationToken).ConfigureAwait(false) && update.Faces == FaceUpdate.None)
+                {
+                    // Only voices were to change, and they didn't: it is tried again at the next run.
+                    return TitleOutcome.Failed;
+                }
             }
 
             return TitleOutcome.Finished;

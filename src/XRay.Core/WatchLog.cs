@@ -30,7 +30,13 @@ internal sealed class WatchLog : IDisposable
     /// apart, keyframes at most about 10 s on average, and the end credits may hold none.
     /// </summary>
     public static bool Covers(IReadOnlyList<WatchedFrame> frames, double duration)
-        => frames.Count > 0 && frames[^1].Time >= duration - Math.Max(60, duration * 0.05);
+        => frames.Count > 0 && frames[^1].Time >= duration - EndSlack(duration);
+
+    /// <summary>
+    /// How far before the end a complete analysis may stop, as with closing credits that give no frame: a minute or
+    /// 5%, but never more than a tenth of the title, so a short one stopped early doesn't pass for complete.
+    /// </summary>
+    internal static double EndSlack(double duration) => Math.Min(Math.Max(60, duration * 0.05), duration * 0.1);
 
     /// <param name="path">Where to keep the log, or null to keep it only in memory.</param>
     /// <param name="media">The file being analysed. A log about any other is discarded.</param>
