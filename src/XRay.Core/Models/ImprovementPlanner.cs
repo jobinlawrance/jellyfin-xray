@@ -11,6 +11,9 @@ public enum FaceUpdate
     /// <summary>Group and name again from the kept analysis data.</summary>
     Reconclude,
 
+    /// <summary>Look at the kept frames again with the current models.</summary>
+    Redetect,
+
     /// <summary>Read the video again; the admin has agreed.</summary>
     Reanalyse,
 
@@ -29,7 +32,7 @@ public sealed record TitleUpdate(FaceUpdate Faces, bool Relisten, IReadOnlyList<
     public static TitleUpdate Nothing { get; } = new(FaceUpdate.None, false, []);
 
     /// <summary>Whether a run does anything without the admin.</summary>
-    public bool IsAutomatic => Faces is FaceUpdate.Rename or FaceUpdate.Reconclude or FaceUpdate.Reanalyse || Relisten;
+    public bool IsAutomatic => Faces is FaceUpdate.Rename or FaceUpdate.Reconclude or FaceUpdate.Redetect or FaceUpdate.Reanalyse || Relisten;
 }
 
 public static class ImprovementPlanner
@@ -39,6 +42,7 @@ public static class ImprovementPlanner
     /// <param name="voicesLevel">Its <see cref="XRayVoices.Level"/>, or null without voices.</param>
     /// <param name="canRename">The result saved its faces' signatures (version 0.1.8 or newer).</param>
     /// <param name="hasKeptData">The analysis data of the title was kept.</param>
+    /// <param name="hasKeptFrames">Its frames were kept.</param>
     /// <param name="approvedLevel">The admin agreed to read the video again for improvements up to this level.</param>
     /// <param name="useVoices">Voices are turned on.</param>
     public static TitleUpdate Plan(
@@ -47,6 +51,7 @@ public static class ImprovementPlanner
         int? voicesLevel,
         bool canRename,
         bool hasKeptData,
+        bool hasKeptFrames,
         int approvedLevel,
         bool useVoices)
     {
@@ -65,7 +70,13 @@ public static class ImprovementPlanner
             need = ImprovementNeeds.Faces;
         }
 
+        // Kept frames can stand in for kept analysis data: looking at them again gives it anew.
         if (need == ImprovementNeeds.Faces && !hasKeptData)
+        {
+            need = ImprovementNeeds.Frames;
+        }
+
+        if (need == ImprovementNeeds.Frames && !hasKeptFrames)
         {
             need = ImprovementNeeds.Video;
         }
@@ -75,6 +86,7 @@ public static class ImprovementPlanner
             null => FaceUpdate.None,
             ImprovementNeeds.Names => FaceUpdate.Rename,
             ImprovementNeeds.Faces => FaceUpdate.Reconclude,
+            ImprovementNeeds.Frames => FaceUpdate.Redetect,
             _ => approvedLevel >= forFaces.Max(i => i.Level) ? FaceUpdate.Reanalyse : FaceUpdate.AwaitingApproval
         };
 

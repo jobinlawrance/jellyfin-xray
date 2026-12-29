@@ -16,7 +16,15 @@ public enum ImprovementNeeds
     /// <summary>Listening again, for titles that have voices.</summary>
     Voices,
 
-    /// <summary>Reading the video again, as with new models. Waits for the admin.</summary>
+    /// <summary>
+    /// Looking at the frames again with new models, from the kept frames (1280 pixels wide); else the video is read
+    /// again, which waits for the admin.
+    /// </summary>
+    Frames,
+
+    /// <summary>
+    /// Reading the video again, for what kept frames can't give: other frames, or another size. Waits for the admin.
+    /// </summary>
     Video
 }
 

@@ -39,6 +39,7 @@ public class AnalysisTask(
     private const double RenameCost = 0.05;
     private const double ListenCost = 0.1;
     private const double ImproveCost = 0.05;
+    private const double RedetectCost = 0.7;
 
     public string Name => "Analyse titles for X-Ray";
 
@@ -99,6 +100,7 @@ public class AnalysisTask(
                     result.Voices?.Level,
                     true,
                     store.HasKeptData(item),
+                    store.HasKeptFrames(item),
                     settings.ApprovedLevel,
                     settings.UseVoices);
                 if (update.Faces == FaceUpdate.Reanalyse)
@@ -136,7 +138,7 @@ public class AnalysisTask(
             titles.Add(item);
         }
 
-        store.DeleteProgressExcept(titles.Concat(listens).Concat(grown).Concat(settings.KeepAnalysisData ? analysed : []));
+        store.DeleteProgressExcept(titles.Concat(listens).Concat(grown).Concat(improves.Select(i => i.Item)), analysed, settings.KeepAnalysisData, settings.KeepFrames);
         logger.LogInformation("{Count} titles to analyse, {Previews} of them with trickplay images for a quick result first", titles.Count, previews.Count);
         if (improves.Count > 0 || reanalyses.Count > 0)
         {
@@ -172,7 +174,9 @@ public class AnalysisTask(
         var pipeline = new XRayPipeline(analyzer, ffmpeg, logger, throttle) { Voices = voices };
 
         // Seconds each, and they improve titles that people may already be watching, so these go first.
-        var work = (renames.Count * RenameCost) + (improves.Count * ImproveCost) + (previews.Count * PreviewCost) + titles.Count
+        // Looking at kept frames again costs about what recognising faces in them did the first time, without decoding.
+        var improveWork = improves.Sum(i => i.Update.Faces == FaceUpdate.Redetect ? RedetectCost : ImproveCost);
+        var work = (renames.Count * RenameCost) + improveWork + (previews.Count * PreviewCost) + titles.Count
             + (voices is null ? 0 : (listens.Count + improves.Count) * ListenCost);
         var renameShare = renames.Count * RenameCost / work;
         await RunPassAsync(
@@ -182,11 +186,11 @@ public class AnalysisTask(
             analyzer,
             value => progress.Report(100 * renameShare * value)).ConfigureAwait(false);
 
-        var improveShare = improves.Count * (ImproveCost + (voices is null ? 0 : ListenCost)) / work;
+        var improveShare = (improveWork + (voices is null ? 0 : improves.Count * ListenCost)) / work;
         await RunPassAsync(
             AnalysisStage.Improving,
             improves.Select(i => i.Item).ToList(),
-            (i, _) => ImproveAsync(improves[i].Item, improves[i].Update, pipeline, portraits, cancellationToken),
+            (i, report) => ImproveAsync(improves[i].Item, improves[i].Update, pipeline, portraits, report, cancellationToken),
             analyzer,
             value => progress.Report(100 * (renameShare + (improveShare * value)))).ConfigureAwait(false);
         renameShare += improveShare;
@@ -274,7 +278,8 @@ public class AnalysisTask(
                 skip,
                 store.ProgressPath(item),
                 portraits is null ? null : (member, token) => FindMoreAsync(portraits, member, token),
-                listener is null ? null : await AudioOfAsync(item, cancellationToken).ConfigureAwait(false));
+                listener is null ? null : await AudioOfAsync(item, cancellationToken).ConfigureAwait(false),
+                Plugin.Settings.KeepFrames);
             var document = await analyze(request).ConfigureAwait(false);
             if (document.Preview)
             {
@@ -302,7 +307,13 @@ public class AnalysisTask(
     }
 
     /// <summary>Brings a newer version's improvements to an analysed title without reading its video.</summary>
-    private async Task<TitleOutcome> ImproveAsync(Video item, TitleUpdate update, XRayPipeline pipeline, TmdbPortraits? portraits, CancellationToken cancellationToken)
+    private async Task<TitleOutcome> ImproveAsync(
+        Video item,
+        TitleUpdate update,
+        XRayPipeline pipeline,
+        TmdbPortraits? portraits,
+        IProgress<double> progress,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -327,6 +338,16 @@ public class AnalysisTask(
                 {
                     return TitleOutcome.Skipped;
                 }
+            }
+            else if (update.Faces == FaceUpdate.Redetect)
+            {
+                if (await pipeline.RedetectAsync(document, request, progress, cancellationToken).ConfigureAwait(false) is not { } improved)
+                {
+                    logger.LogInformation("{Name}: its kept frames can't be used, so it waits to be analysed again", item.Name);
+                    return TitleOutcome.Skipped;
+                }
+
+                await corrections.SaveNewAsync(item, improved, cancellationToken).ConfigureAwait(false);
             }
             else if (update.Faces is FaceUpdate.Rename or FaceUpdate.Reconclude)
             {

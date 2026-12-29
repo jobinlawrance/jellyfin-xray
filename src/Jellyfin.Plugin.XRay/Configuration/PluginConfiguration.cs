@@ -28,6 +28,12 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool KeepAnalysisData { get; set; } = true;
 
     /// <summary>
+    /// Keep the frames looked at in each title (about 75-150 MB a film, in the server's data folder, never shown to
+    /// anyone), so newer models reach it without reading the video again.
+    /// </summary>
+    public bool KeepFrames { get; set; } = true;
+
+    /// <summary>
     /// Read the list of improvements published with the latest release, to say what updating X-Ray would bring.
     /// Downloads one small file a day from GitHub, sending nothing.
     /// </summary>

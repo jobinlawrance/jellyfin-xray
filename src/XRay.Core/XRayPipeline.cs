@@ -19,8 +19,9 @@ public sealed record CastMember(string Name, string? Role, string? TmdbId, strin
 /// <param name="Skip">Ranges to ignore, such as intros and recaps.</param>
 /// <param name="ProgressPath">
 /// Where to note what has been seen so far, so a stopped analysis carries on from there, or null to always start
-/// afresh. The caller deletes it once the result is saved.
+/// afresh. Kept after the result is saved, for later improvements, unless the caller deletes it.
 /// </param>
+/// <param name="KeepFrames">Also keep the frames looked at, beside the progress, for newer models to look at again.</param>
 /// <param name="MorePortraits">
 /// Returns paths of further portraits of a cast member. Asked only about people who may be one of the faces that the
 /// given portraits leave in doubt.
@@ -31,7 +32,8 @@ public sealed record AnalysisRequest(
     IReadOnlyList<TimeRange> Skip,
     string? ProgressPath = null,
     Func<CastMember, CancellationToken, Task<IReadOnlyList<string>>>? MorePortraits = null,
-    AudioTrack? Audio = null);
+    AudioTrack? Audio = null,
+    bool KeepFrames = false);
 
 /// <summary>Lets the host slow the pipeline down while the server is busy.</summary>
 public interface IWorkThrottle
@@ -99,6 +101,8 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
             logger.LogInformation("{Path}: carrying on from {Time:F0} s", request.MediaPath, log.Frames[^1].Time);
         }
 
+        using var frames = request.KeepFrames && FramesPathOf(request.ProgressPath) is { } framesPath ? FrameStore.Open(framesPath, media) : null;
+
         var recording = Voices is not null && request.Audio is not null ? new AudioRecording(AudioFolder(request)) : null;
         if (log.Frames.Count == 0)
         {
@@ -110,7 +114,7 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
         {
             try
             {
-                await WatchAsync(decoder, request, log, video.Duration, width, height, progress, recording, cancellationToken).ConfigureAwait(false);
+                await WatchAsync(decoder, request, log, frames, video.Duration, width, height, progress, recording, cancellationToken).ConfigureAwait(false);
                 break;
             }
             catch (InvalidDataException ex) when (decoder.VaapiDevice is not null)
@@ -164,6 +168,64 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
         logger.LogInformation("{Path}: improved from kept analysis data in {Seconds:F1} s", request.MediaPath, Stopwatch.GetElapsedTime(started).TotalSeconds);
         return document;
     }
+
+    /// <summary>
+    /// Looks again at the frames kept from <paramref name="previous"/>'s analysis with the current models, without
+    /// reading the video, so that a newer version's improvements reach it. Carries on where a stopped run left off.
+    /// Returns null if no usable frames were kept: none, from another file, or not covering the title.
+    /// </summary>
+    public async Task<XRayDocument?> RedetectAsync(
+        XRayDocument previous,
+        AnalysisRequest request,
+        IProgress<double>? progress,
+        CancellationToken cancellationToken)
+    {
+        if (FramesPathOf(request.ProgressPath) is not { } framesPath || !File.Exists(framesPath))
+        {
+            return null;
+        }
+
+        var started = Stopwatch.GetTimestamp();
+        var media = MediaFingerprint.Of(request.MediaPath);
+        using var frames = FrameStore.Open(framesPath, media);
+        if (!FrameStore.Covers(frames.Times, previous.Duration))
+        {
+            return null;
+        }
+
+        var references = await EmbedCastAsync(request.Cast, cancellationToken).ConfigureAwait(false);
+        var redoPath = request.ProgressPath + ".redo";
+        IReadOnlyList<WatchedFrame> seen;
+        int width = 0, height = 0;
+        using (var log = WatchLog.Open(redoPath, media))
+        {
+            foreach (var frame in frames.Read(log.Frames.Count == 0 ? double.NegativeInfinity : log.Frames[^1].Time))
+            {
+                (width, height) = (frame.Width, frame.Height);
+                await LookAsync(frame, request.Skip, log, null, cancellationToken).ConfigureAwait(false);
+                progress?.Report(Math.Min(1, frame.Time / previous.Duration));
+            }
+
+            seen = log.Frames;
+        }
+
+        if (width == 0)
+        {
+            (width, height) = frames.Read().Select(f => (f.Width, f.Height)).First();
+        }
+
+        // What the current models saw replaces what older ones did, for later improvements to build on.
+        File.Move(redoPath, request.ProgressPath!, overwrite: true);
+        logger.LogInformation(
+            "{Path}: {Frames} kept frames looked at again in {Seconds:F1} s",
+            request.MediaPath,
+            seen.Count,
+            Stopwatch.GetElapsedTime(started).TotalSeconds);
+        return await ConcludeAsync(request, media, previous.Duration, seen, references, width, height, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Where frames kept for <paramref name="progressPath"/> are.</summary>
+    public static string? FramesPathOf(string? progressPath) => progressPath is null ? null : progressPath + ".frames";
 
     /// <summary>
     /// Adds voices (beta) to a full result, learned from its faces, so apply fixes first. Uses the audio recorded
@@ -249,7 +311,7 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
         foreach (var frame in thumbnails.Read().TakeWhile(frame => frame.Time < video.Duration))
         {
             (width, height) = (frame.Width, frame.Height);
-            await LookAsync(frame, request.Skip, log, cancellationToken).ConfigureAwait(false);
+            await LookAsync(frame, request.Skip, log, null, cancellationToken).ConfigureAwait(false);
             progress?.Report(Math.Min(1, frame.Time / video.Duration));
         }
 
@@ -394,6 +456,7 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
         FfmpegOptions decoder,
         AnalysisRequest request,
         WatchLog log,
+        FrameStore? frames,
         double duration,
         int width,
         int height,
@@ -418,14 +481,18 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
                 continue;
             }
 
-            await LookAsync(frame, request.Skip, log, cancellationToken).ConfigureAwait(false);
+            await LookAsync(frame, request.Skip, log, frames, cancellationToken).ConfigureAwait(false);
             progress?.Report(Math.Min(1, frame.Time / duration));
         }
     }
 
-    private async Task LookAsync(RgbFrame frame, IReadOnlyList<TimeRange> skip, WatchLog log, CancellationToken cancellationToken)
+    private async Task LookAsync(RgbFrame frame, IReadOnlyList<TimeRange> skip, WatchLog log, FrameStore? frames, CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
+
+        // Every frame, intros too: they may be found only later. Kept before it is logged, so a stop in between leaves
+        // the frame kept, and carrying on doesn't keep it twice.
+        frames?.Add(frame);
         var faces = skip.Any(range => range.Contains(frame.Time))
             ? []
             : await analyzer.AnalyzeAsync(frame, cancellationToken).ConfigureAwait(false);

@@ -51,6 +51,8 @@ public sealed record PendingImprovement(int Level, string Since, ImprovementNeed
 /// <param name="ApprovedLevel">The admin agreed to read the video again for improvements up to this level.</param>
 /// <param name="KeptTitles">Titles whose analysis data is kept.</param>
 /// <param name="KeptBytes">The space it takes.</param>
+/// <param name="KeptFrameTitles">Titles whose frames are kept.</param>
+/// <param name="KeptFrameBytes">The space they take.</param>
 /// <param name="Installed">This version's improvements that some titles still lack.</param>
 /// <param name="Newer">Improvements in newer versions, from the latest release.</param>
 public sealed record ImprovementsReport(
@@ -58,6 +60,8 @@ public sealed record ImprovementsReport(
     int ApprovedLevel,
     int KeptTitles,
     long KeptBytes,
+    int KeptFrameTitles,
+    long KeptFrameBytes,
     IReadOnlyList<PendingImprovement> Installed,
     IReadOnlyList<PendingImprovement> Newer);
 
@@ -82,7 +86,15 @@ public class LibraryOverview(AnalysisQueue queue, ResultStore store, ILibraryMan
                 continue;
             }
 
-            var update = ImprovementPlanner.Plan(all, result.Level, result.Voices?.Level, true, store.HasKeptData(item), settings.ApprovedLevel, settings.UseVoices);
+            var update = ImprovementPlanner.Plan(
+                all,
+                result.Level,
+                result.Voices?.Level,
+                true,
+                store.HasKeptData(item),
+                store.HasKeptFrames(item),
+                settings.ApprovedLevel,
+                settings.UseVoices);
             foreach (var improvement in update.Pending)
             {
                 var counts = improvement.Needs == ImprovementNeeds.Voices ? automatic
@@ -97,8 +109,10 @@ public class LibraryOverview(AnalysisQueue queue, ResultStore store, ILibraryMan
         return new ImprovementsReport(
             Improvements.Current,
             settings.ApprovedLevel,
-            kept.Titles,
-            kept.Bytes,
+            kept.DataTitles,
+            kept.DataBytes,
+            kept.FrameTitles,
+            kept.FrameBytes,
             Describe(Improvements.All).Where(p => p.Automatic + p.AwaitingApproval + p.Queued > 0).ToList(),
             Describe(newer).ToList());
 

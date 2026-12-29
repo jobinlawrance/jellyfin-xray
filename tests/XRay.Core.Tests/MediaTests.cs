@@ -74,6 +74,37 @@ public class MediaTests
     }
 
     [Fact]
+    public async Task Pipeline_LooksAgainAtKeptFramesWithoutTheVideo()
+    {
+        using var video = await TestVideo.CreateAsync(10, 24);
+        var progress = video.Path + ".progress";
+        try
+        {
+            var request = new AnalysisRequest(video.Path, [], [], progress, KeepFrames: true);
+            var first = await new XRayPipeline(new CountingAnalyzer(), new FfmpegOptions(), NullLogger.Instance).AnalyzeAsync(request, null, default);
+
+            // No ffmpeg at all: the frames come from what was kept.
+            var looking = new CountingAnalyzer();
+            var noFfmpeg = new FfmpegOptions { FfmpegPath = "/nonexistent/ffmpeg", FfprobePath = "/nonexistent/ffprobe" };
+            var again = await new XRayPipeline(looking, noFfmpeg, NullLogger.Instance).RedetectAsync(first with { Level = 0 }, request, null, default);
+
+            Assert.NotNull(again);
+            Assert.Equal(10, looking.Frames);
+            Assert.Equal(Improvements.Current, again.Level);
+            Assert.Equal(first.Clusters.Single().Appearances, again.Clusters.Single().Appearances);
+            Assert.Equal(first.Scenes, again.Scenes);
+
+            // Without kept frames there is nothing to look at.
+            Assert.Null(await new XRayPipeline(looking, noFfmpeg, NullLogger.Instance).RedetectAsync(first, request with { ProgressPath = video.Path + ".other" }, null, default));
+        }
+        finally
+        {
+            File.Delete(progress);
+            File.Delete(progress + ".frames");
+        }
+    }
+
+    [Fact]
     public async Task Pipeline_CarriesOnWhereItStopped()
     {
         using var video = await TestVideo.CreateAsync(10, 24);

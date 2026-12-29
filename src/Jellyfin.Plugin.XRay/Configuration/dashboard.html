@@ -190,7 +190,11 @@
             <h2>Updates</h2>
             <div class="checkboxContainer checkboxContainer-withDescription">
               <label><input is="emby-checkbox" type="checkbox" id="XRayKeepData" /><span>Keep analysis data</span></label>
-              <div class="fieldDescription checkboxFieldDescription">Keeps what X-Ray saw in each title (faces and scenes, about 15 MB a film) after analysing it, so improvements in newer versions reach your titles without reading the video again. <span id="XRayKeptSize"></span></div>
+              <div class="fieldDescription checkboxFieldDescription">Keeps what X-Ray found in each title (faces and scenes, about 15 MB a film) after analysing it, so improvements to how faces are grouped and named reach your titles in seconds. <span id="XRayKeptSize"></span></div>
+            </div>
+            <div class="checkboxContainer checkboxContainer-withDescription">
+              <label><input is="emby-checkbox" type="checkbox" id="XRayKeepFrames" /><span>Keep frames</span></label>
+              <div class="fieldDescription checkboxFieldDescription">Keeps the frames X-Ray looked at in each title (about 75-150 MB a film), so newer models reach your titles without reading the video again. They stay in Jellyfin's data folder and are never shown to anyone. <span id="XRayKeptFrameSize"></span></div>
             </div>
             <div class="checkboxContainer checkboxContainer-withDescription">
               <label><input is="emby-checkbox" type="checkbox" id="XRayCheckImprovements" /><span>Show what newer versions improve</span></label>
@@ -604,6 +608,7 @@
           find('XRayWhileWatching').value = config.WhileWatching || 'Pause';
           find('XRayUseVoices').checked = !!config.UseVoices;
           find('XRayKeepData').checked = config.KeepAnalysisData !== false;
+          find('XRayKeepFrames').checked = config.KeepFrames !== false;
           find('XRayCheckImprovements').checked = config.CheckForImprovements !== false;
           find('XRayTmdbKey').value = config.TmdbKey || '';
           rules = [];
@@ -756,6 +761,7 @@
           config.WhileWatching = find('XRayWhileWatching').value;
           config.TmdbKey = find('XRayTmdbKey').value.trim();
           config.KeepAnalysisData = find('XRayKeepData').checked;
+          config.KeepFrames = find('XRayKeepFrames').checked;
           config.CheckForImprovements = find('XRayCheckImprovements').checked;
           Object.keys(ruleFields).forEach(function (mode) {
             Object.keys(ruleFields[mode]).forEach(function (kind) {
@@ -801,6 +807,9 @@
           find('XRayKeptSize').textContent = report.KeptTitles
             ? 'Kept for ' + titlesText(report.KeptTitles) + ', ' + megabytes(report.KeptBytes) + '.'
             : '';
+          find('XRayKeptFrameSize').textContent = report.KeptFrameTitles
+            ? 'Kept for ' + titlesText(report.KeptFrameTitles) + ', ' + megabytes(report.KeptFrameBytes) + '.'
+            : '';
           var list = find('XRayImprovementList');
           list.replaceChildren();
           var waiting = 0;
@@ -817,7 +826,7 @@
           }
           find('XRayApproveText').hidden = find('XRayApprove').hidden = !waiting;
           find('XRayApproveText').textContent = 'Analysing again reads each title\'s video, about as long as the first time. Titles keep their X-Ray, and their name fixes, until the new result is ready.' +
-            (find('XRayKeepData').checked ? '' : ' Turn on Keep analysis data in Settings, so that future improvements need this less.');
+            (find('XRayKeepFrames').checked ? '' : ' Turn on Keep frames in Settings, so that future improvements need this less.');
           find('XRayImprovements').hidden = !report.Installed.length && !report.Newer.length;
         }).catch(function () {
           find('XRayImprovements').hidden = true;

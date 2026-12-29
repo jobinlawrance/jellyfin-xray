@@ -60,6 +60,7 @@ public class DiagnosticsReport(
         Line(text, "While someone is watching", settings.WhileWatching == WatchingMode.Pause ? "pause" : "slow down");
         Line(text, "Voices (beta)", settings.UseVoices ? "on" : "off");
         Line(text, "Keep analysis data", settings.KeepAnalysisData ? "on" : "off");
+        Line(text, "Keep frames", settings.KeepFrames ? "on" : "off");
         Line(text, "Improvements", $"level {Improvements.Current}, analysing again agreed up to {settings.ApprovedLevel}");
         Line(text, "Rules", $"skip {settings.SkipTitleIds.Length} titles, {settings.SkipTags.Length} tags and {settings.SkipGenres.Length} genres; voice only {settings.VoiceOnlyTitleIds.Length} titles, {settings.VoiceOnlyTags.Length} tags and {settings.VoiceOnlyGenres.Length} genres");
         Line(text, "Titles", await TryAsync(() => TitlesAsync(cancellationToken)).ConfigureAwait(false));
