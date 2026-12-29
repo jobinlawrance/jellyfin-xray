@@ -8,7 +8,8 @@ X-Ray's own end-to-end test on their hardware when a build needs it, and paste t
 | Hardware | Why |
 |---|---|
 | NVIDIA cards (driver 580 or newer) | Face recognition with CUDA is built but has never run on a real card ([#8](https://github.com/jobinlawrance/jellyfin-xray/issues/8)) |
-| Apple silicon Macs, ARM Linux (Raspberry Pi, NAS) | ARM64 is new: tested on GitHub's machines, not yet on yours ([#15](https://github.com/jobinlawrance/jellyfin-xray/issues/15)). Apple's GPU and Neural Engine recognise faces through CoreML, tested on one M1 Pro ([#25](https://github.com/jobinlawrance/jellyfin-xray/issues/25)) |
+| ARM Linux (Raspberry Pi, NAS) | Tested only on GitHub's ARM64 machines so far, not on a real board ([#15](https://github.com/jobinlawrance/jellyfin-xray/issues/15)) |
+| Apple silicon Macs | Tested on the maintainer's M1 Pro, on the CPU and on Apple's GPU and Neural Engine through CoreML ([#25](https://github.com/jobinlawrance/jellyfin-xray/issues/25)). Other chips (M2 to M4, base and Max) still help |
 | Rockchip boards (RK3588, RK3568) | Video decoding on the chip's video engine is planned ([#28](https://github.com/jobinlawrance/jellyfin-xray/issues/28)); a test on the CPU now gives the baseline |
 | AMD cards | Video decoding works; face recognition on the GPU through Vulkan is being built ([#38](https://github.com/jobinlawrance/jellyfin-xray/issues/38)), so more cards than one help |
 | Windows with any GPU | Windows recognises faces on the CPU only |
