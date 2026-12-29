@@ -22,12 +22,12 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: microsoft/onnxruntime
           ref: v${{ inputs.version }}
           path: ort
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           architecture: x64
@@ -66,7 +66,7 @@ jobs:
           (cd files && sha256sum *.dll > SHA256SUMS && cat SHA256SUMS)
       # Kept as an artifact of this run. To use it, attach these files to a pre-release named onnxruntime-win-<version>,
       # not marked latest (the plugin catalog reads the latest release), and update onnxruntime-windows.sha256.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: onnxruntime-win-x64-${{ inputs.version }}
           path: files/
