@@ -90,8 +90,9 @@ to at the next run: about two minutes for a film on two cores. The first run dow
 [3D-Speaker](https://github.com/modelscope/3D-Speaker)'s CAM++ (Apache 2.0) tells voices apart. Voices never leave
 your server.
 
-On Charade it named 56% of the speech, and the two halves of the film agreed on 99-100% of the names. Masked characters
-and animation still get nothing: those need voices learned some other way. Please tell us how it does on your titles
+On Charade it named 72% of the speech. On *Spider-Man: Brand New Day*, checked against closed captions that say who is
+speaking, 67% of the speech it named in captioned lines was right; captions name the speaker mostly when they are off
+screen or masked, so those are the hard cases. Animation still gets nothing: voices are learned from faces. Please tell us how it does on your titles
 in [#11](https://github.com/jobinlawrance/jellyfin-xray/issues/11).
 
 ## Recognise more people

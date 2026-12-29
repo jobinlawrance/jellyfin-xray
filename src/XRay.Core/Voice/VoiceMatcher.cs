@@ -10,9 +10,11 @@ internal sealed record LearnedVoice(int PersonId, float[] Embedding, int Seeds);
 
 /// <summary>
 /// Names voices from the faces: each named person's voice is learned from the samples heard while theirs is the only
-/// named face on screen, then every sample is matched against those voices. On Charade this named 55-72% of the
-/// speech, and the two halves of the film agreed on 99-100% of it. Clustering voices first split one voice into many
-/// groups or merged several.
+/// face on screen, then every sample is matched against those voices. Charade: 72% of the speech named. Spider-Man:
+/// Brand New Day, checked against the closed captions that name who speaks: 67% of the named speech in captioned lines
+/// right, and those lines are the hard ones (people off screen or masked). Agreement between the two halves of a film
+/// (99-100% on Charade) proved a poor guide to that. Clustering voices first split one voice into many groups or merged
+/// several.
 /// </summary>
 public sealed class VoiceMatcher
 {
