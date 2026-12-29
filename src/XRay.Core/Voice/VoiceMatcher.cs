@@ -53,14 +53,14 @@ public sealed class VoiceMatcher
     /// <summary>A costume is seen at least this long, in seconds, so a one-off shot can't be named.</summary>
     public double MinCostumeTime { get; init; } = 20;
 
-    /// <summary>And in at least this many scenes.</summary>
-    public int MinCostumeScenes { get; init; } = 2;
+    /// <summary>Its wearer's voice leads in at least this many scenes it is seen in.</summary>
+    public int MinCostumeScenes { get; init; } = 3;
 
-    /// <summary>Its wearer's voice is heard at least this long with it, in seconds.</summary>
-    public double MinCostumeSpeech { get; init; } = 20;
-
-    /// <summary>And this many times as long as anyone else's.</summary>
+    /// <summary>And in this many times as many scenes as anyone else's.</summary>
     public double MinCostumeLead { get; init; } = 2;
+
+    /// <summary>A scene counts when at least this much speech, in seconds, is heard with the costume in it.</summary>
+    public double MinCostumeSceneSpeech { get; init; } = 1;
 
     public XRayVoices Match(IReadOnlyList<VoiceSample> samples, XRayDocument faces, int audioTrack, string? language, double speechSeconds)
     {
@@ -251,7 +251,6 @@ public sealed class VoiceMatcher
             }
 
             var best = voices[0];
-            var runnerUp = voices.Count > 1 ? voices[1].Time : 0;
             if (likest.Likeness >= MinFaceLikeness)
             {
                 // An unclear face: the voice confirms who it already looks most like.
@@ -260,9 +259,10 @@ public sealed class VoiceMatcher
                     named.Add(new XRayFaceByVoice(cluster.Id, best.Person, Math.Round(best.Time / heard, 3)));
                 }
             }
-            else if (IsCostume(faces, seen, best, runnerUp))
+            else if (CostumeWearer(faces, seen, byPerson, people) is { } wearer)
             {
-                named.Add(new XRayFaceByVoice(cluster.Id, best.Person, Math.Round(best.Time / heard, 3), Costume: true));
+                var worn = voices.First(v => v.Person == wearer).Time;
+                named.Add(new XRayFaceByVoice(cluster.Id, wearer, Math.Round(worn / heard, 3), Costume: true));
             }
         }
 
@@ -270,19 +270,51 @@ public sealed class VoiceMatcher
     }
 
     /// <summary>
-    /// Whether a face that looks like nobody is a costume worn by <paramref name="best"/>. Their voice must lead clearly
-    /// across a stretch of the title, and their part must name two identities: in Night of the Living Dead a newsreader
-    /// on a television, watched by Barbra alone, would otherwise have been named after Judith O'Dea.
+    /// Who wears a face that looks like nobody, if it is a costume. Only people whose part names two identities count:
+    /// in Night of the Living Dead a newsreader on a television, watched by Barbra alone, would otherwise have been
+    /// named after Judith O'Dea. Their voices are compared scene by scene, not in seconds over the title: with a mask
+    /// on screen we often hear whoever is talking to it, and Spider-Man's own voice was recognised for only a few
+    /// seconds a scene, so in seconds Tom Holland led Florence Pugh by 28 to 17, but in scenes by 7 to 2.
     /// </summary>
-    private bool IsCostume(XRayDocument faces, IReadOnlyList<TimeRange> seen, (int Person, double Time) best, double runnerUp)
+    private int? CostumeWearer(XRayDocument faces, IReadOnlyList<TimeRange> seen, IReadOnlyDictionary<int, IReadOnlyList<TimeRange>> byPerson, IReadOnlyDictionary<int, IReadOnlyList<TimeRange>> people)
     {
-        var scenes = faces.Scenes.Count(scene => seen.Any(r => r.Start < scene.End && r.End > scene.Start));
-        return seen.Sum(r => r.Duration) >= MinCostumeTime
-            && scenes >= MinCostumeScenes
-            && best.Time >= MinCostumeSpeech
-            && best.Time >= runnerUp * MinCostumeLead
-            && faces.People.FirstOrDefault(p => p.Id == best.Person)?.Role is { } role
-            && HasTwoIdentities(role);
+        if (seen.Sum(r => r.Duration) < MinCostumeTime)
+        {
+            return null;
+        }
+
+        var candidates = faces.People.Where(p => p.Role is { } role && HasTwoIdentities(role) && byPerson.ContainsKey(p.Id))
+            .Select(p => p.Id)
+            .ToList();
+        var leads = new Dictionary<int, int>();
+        foreach (var scene in faces.Scenes)
+        {
+            var inScene = seen.Select(r => new TimeRange(Math.Max(r.Start, scene.Start), Math.Min(r.End, scene.End)))
+                .Where(r => r.End > r.Start)
+                .ToList();
+            if (inScene.Count == 0)
+            {
+                continue;
+            }
+
+            var leader = candidates
+                .Select(p => (Person: p, Time: Overlap(Without(inScene, people.GetValueOrDefault(p) ?? []), byPerson[p])))
+                .Where(x => x.Time >= MinCostumeSceneSpeech)
+                .OrderByDescending(x => x.Time)
+                .FirstOrDefault();
+            if (leader.Time > 0)
+            {
+                leads[leader.Person] = leads.GetValueOrDefault(leader.Person) + 1;
+            }
+        }
+
+        var ranked = leads.OrderByDescending(l => l.Value).ToList();
+        if (ranked.Count == 0 || ranked[0].Value < MinCostumeScenes || (ranked.Count > 1 && ranked[0].Value < ranked[1].Value * MinCostumeLead))
+        {
+            return null;
+        }
+
+        return ranked[0].Key;
     }
 
     /// <summary>Parts such as "Peter Parker / Spider-Man" or "Frank Castle / Punisher", but not "Narrator (voice)".</summary>

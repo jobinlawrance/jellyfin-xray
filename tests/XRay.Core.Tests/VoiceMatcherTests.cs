@@ -102,9 +102,10 @@ public sealed class VoiceMatcherTests
     [InlineData("Barbra", false)]
     public void NamesACostumeAfterTheVoiceOfAWearerWithTwoIdentities(string role, bool named)
     {
-        // A mask (cluster 3, like nobody) is seen in two scenes while Bob talks and Bob's face is not seen.
-        var faces = Costumed(role, (100, 130), (160, 190));
-        var samples = Speak(Alice, 0, 20).Concat(Speak(Bob, 30, 50)).Concat(Speak(Bob, 100, 130)).Concat(Speak(Bob, 160, 190)).ToList();
+        // A mask (cluster 3, like nobody) is seen in three scenes while Bob talks and Bob's face is not seen.
+        var faces = Costumed(role, "Alice", (100, 120), (160, 180), (220, 240));
+        var samples = Speak(Alice, 0, 20).Concat(Speak(Bob, 30, 50))
+            .Concat(Speak(Bob, 100, 120)).Concat(Speak(Bob, 160, 180)).Concat(Speak(Bob, 220, 240)).ToList();
 
         var voices = new VoiceMatcher().Match(samples, faces, 0, null, 100);
 
@@ -112,22 +113,45 @@ public sealed class VoiceMatcherTests
     }
 
     [Fact]
-    public void DoesNotNameACostumeSeenInOneSceneOnly()
+    public void DoesNotNameACostumeWhoseWearerLeadsInFewerThanThreeScenes()
     {
-        var faces = Costumed("Peter Parker / Spider-Man", (100, 140));
-        var samples = Speak(Alice, 0, 20).Concat(Speak(Bob, 30, 50)).Concat(Speak(Bob, 100, 140)).ToList();
+        var faces = Costumed("Peter Parker / Spider-Man", "Alice", (100, 140), (160, 200));
+        var samples = Speak(Alice, 0, 20).Concat(Speak(Bob, 30, 50)).Concat(Speak(Bob, 100, 140)).Concat(Speak(Bob, 160, 200)).ToList();
 
-        Assert.Empty(new VoiceMatcher().Match(samples, faces, 0, null, 80).Faces);
+        Assert.Empty(new VoiceMatcher().Match(samples, faces, 0, null, 120).Faces);
     }
 
     [Fact]
-    public void DoesNotNameACostumeWhoseVoiceDoesNotLeadClearly()
+    public void CountsScenesNotSecondsAndIgnoresPartsWithOneIdentity()
     {
-        // Alice talks almost as much as Bob while the mask is seen.
-        var faces = Costumed("Peter Parker / Spider-Man", (100, 150), (160, 210));
+        // Bob leads three scenes by a little; Alice (also two identities) talks longer, but in one scene; Carol's part
+        // has one identity, and she outtalks Bob in two of his scenes.
+        var faces = Costumed("Peter Parker / Spider-Man", "Natasha Romanoff / Black Widow", (100, 120), (160, 180), (220, 240), (250, 280));
+        faces = faces with
+        {
+            People = [.. faces.People, new XRayPerson(2, "Carol", "MJ", null, null)],
+            Clusters = [.. faces.Clusters, Cluster(4, 2, 0.9, (290, 299))],
+            Scenes = [new(0, 60), new(60, 155), new(155, 215), new(215, 245), new(245, 289), new(289, 300)]
+        };
+        var samples = Speak(Alice, 0, 20).Concat(Speak(Bob, 30, 50)).Concat(Speak(Carol, 290, 299))
+            .Concat(Speak(Bob, 100, 106)).Concat(Speak(Carol, 106, 120))
+            .Concat(Speak(Bob, 160, 166)).Concat(Speak(Carol, 166, 180))
+            .Concat(Speak(Bob, 220, 230)).Concat(Speak(Alice, 250, 280)).ToList();
+
+        var voices = new VoiceMatcher().Match(samples, faces, 0, null, 150);
+
+        Assert.Contains(voices.Faces, f => f is { ClusterId: 3, PersonId: 1, Costume: true });
+    }
+
+    [Fact]
+    public void DoesNotNameACostumeWhenTwoWearersLeadAsOften()
+    {
+        var faces = Costumed("Peter Parker / Spider-Man", "Natasha Romanoff / Black Widow", (100, 110), (120, 130), (160, 170), (180, 190), (220, 230), (240, 250));
+        faces = faces with { Scenes = [new(0, 60), new(60, 115), new(115, 155), new(155, 175), new(175, 215), new(215, 235), new(235, 300)] };
         var samples = Speak(Alice, 0, 20).Concat(Speak(Bob, 30, 50))
-            .Concat(Speak(Bob, 100, 125)).Concat(Speak(Alice, 126, 150))
-            .Concat(Speak(Bob, 160, 185)).Concat(Speak(Alice, 186, 210)).ToList();
+            .Concat(Speak(Bob, 100, 110)).Concat(Speak(Alice, 120, 130))
+            .Concat(Speak(Bob, 160, 170)).Concat(Speak(Alice, 180, 190))
+            .Concat(Speak(Bob, 220, 230)).Concat(Speak(Alice, 240, 250)).ToList();
 
         Assert.Empty(new VoiceMatcher().Match(samples, faces, 0, null, 120).Faces);
     }
@@ -183,15 +207,15 @@ public sealed class VoiceMatcherTests
     private static XRayCluster Cluster(int id, int? person, double confidence, params (double Start, double End)[] seen)
         => new(id, person, confidence, 0.6, [], seen.Select(s => new TimeRange(s.Start, s.End)).ToList());
 
-    /// <summary>Alice seen 0-20 s, Bob 30-50 s with the given part, and a mask like neither of them.</summary>
-    private static XRayDocument Costumed(string bobsRole, params (double Start, double End)[] mask) => Document(
+    /// <summary>Alice seen 0-20 s, Bob 30-50 s, with the given parts, and a mask like neither of them.</summary>
+    private static XRayDocument Costumed(string bobsRole, string alicesRole, params (double Start, double End)[] mask) => Document(
             Cluster(1, 0, 0.9, (0, 20)) with { Signature = FaceSignature.Of(Unit(1, 0, 0, 0)) },
             Cluster(2, 1, 0.9, (30, 50)) with { Signature = FaceSignature.Of(Unit(0, 1, 0, 0)) },
             Cluster(3, null, 0, mask) with { Signature = FaceSignature.Of(Unit(0, 0, 0, 1)) }) with
     {
         Duration = 300,
-        People = [new XRayPerson(0, "Alice", null, null, null), new XRayPerson(1, "Bob", bobsRole, null, null)],
-        Scenes = [new(0, 60), new(60, 155), new(155, 300)]
+        People = [new XRayPerson(0, "Alice", alicesRole, null, null), new XRayPerson(1, "Bob", bobsRole, null, null)],
+        Scenes = [new(0, 60), new(60, 155), new(155, 215), new(215, 300)]
     };
 
     private static XRayDocument Document(params XRayCluster[] clusters) => new()
