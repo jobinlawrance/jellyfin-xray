@@ -1,0 +1,8 @@
+# Queries left out, each with the reason. Keep this short: every entry hides findings.
+query-filters:
+  # Path.Combine drops earlier arguments when a later one is rooted. Here almost every later argument is a fixed name
+  # or an internal value: all 84 alerts were false positives but one (#145, a user-given path in the development
+  # tool). Paths from outside, such as a TMDB person ID or a file name in a downloaded archive, are checked where they
+  # come in, and reviewers look for new ones.
+  - exclude:
+      id: cs/path-combine
