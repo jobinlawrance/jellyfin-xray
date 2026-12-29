@@ -81,7 +81,10 @@ Turn on **Use voices** in the **Beta** tab and X-Ray also listens. It learns eac
 only their face is on screen, then matches every stretch of speech against those voices. Viewers see:
 
 - people listed while they talk off screen, in a scene they are seen in;
-- faces too unclear to recognise named, when the voice heard with them belongs to the person they look most like.
+- faces too unclear to recognise named, when the voice heard with them belongs to the person they look most like;
+- masks and costumes named after their wearer, when the face looks like nobody in the cast, the same voice is heard
+  with it in scene after scene, and that actor's part names two identities ("Peter Parker / Spider-Man"). In
+  *Spider-Man: Brand New Day* that named the mask Tom Holland and added 23% to his time on screen.
 
 The audio is read together with the video, from the track in the title's original language when Jellyfin knows it
 (Jellyfin 12), else the one the file marks as original or default. Titles analysed before you turned it on are listened
