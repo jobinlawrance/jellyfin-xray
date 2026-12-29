@@ -59,6 +59,12 @@ public sealed class VoiceMatcher
     /// <summary>And in this many times as many scenes as anyone else's.</summary>
     public double MinCostumeLead { get; init; } = 2;
 
+    /// <summary>
+    /// The costume is on screen with its wearer's own face for at most this share of its time. Spider-Man's mask:
+    /// never. A group of blurred background faces Tom Holland talked over: 22%.
+    /// </summary>
+    public double MaxCostumeWithWearer { get; init; } = 0.1;
+
     /// <summary>A scene counts when at least this much speech, in seconds, is heard with the costume in it.</summary>
     public double MinCostumeSceneSpeech { get; init; } = 1;
 
@@ -314,7 +320,9 @@ public sealed class VoiceMatcher
             return null;
         }
 
-        return ranked[0].Key;
+        var wearer = ranked[0].Key;
+        var withWearer = Overlap(seen, people.GetValueOrDefault(wearer) ?? []);
+        return withWearer <= seen.Sum(r => r.Duration) * MaxCostumeWithWearer ? wearer : null;
     }
 
     /// <summary>Parts such as "Peter Parker / Spider-Man" or "Frank Castle / Punisher", but not "Narrator (voice)".</summary>

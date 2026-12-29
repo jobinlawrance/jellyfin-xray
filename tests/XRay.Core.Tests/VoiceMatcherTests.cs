@@ -144,6 +144,26 @@ public sealed class VoiceMatcherTests
     }
 
     [Fact]
+    public void DoesNotNameAsACostumeFacesOftenSeenBesideTheWearer()
+    {
+        // Bob's voice leads in all four scenes, but his own face is beside the "mask" for an eighth of its time:
+        // background faces, not a costume.
+        var faces = Costumed("Peter Parker / Spider-Man", "Alice", (100, 120), (160, 180), (220, 240), (260, 280));
+        faces = faces with
+        {
+            Clusters = [.. faces.Clusters, Cluster(4, 1, 0.9, (100, 110))],
+            Scenes = [new(0, 60), new(60, 155), new(155, 215), new(215, 250), new(250, 300)]
+        };
+        var samples = Speak(Alice, 0, 20).Concat(Speak(Bob, 30, 50)).Concat(Speak(Bob, 100, 120))
+            .Concat(Speak(Bob, 160, 180)).Concat(Speak(Bob, 220, 240)).Concat(Speak(Bob, 260, 280)).ToList();
+
+        Assert.DoesNotContain(new VoiceMatcher().Match(samples, faces, 0, null, 120).Faces, f => f.ClusterId == 3);
+        Assert.Contains(
+            new VoiceMatcher { MaxCostumeWithWearer = 0.2 }.Match(samples, faces, 0, null, 120).Faces,
+            f => f is { ClusterId: 3, PersonId: 1, Costume: true });
+    }
+
+    [Fact]
     public void DoesNotNameACostumeWhenTwoWearersLeadAsOften()
     {
         var faces = Costumed("Peter Parker / Spider-Man", "Natasha Romanoff / Black Widow", (100, 110), (120, 130), (160, 170), (180, 190), (220, 230), (240, 250));
