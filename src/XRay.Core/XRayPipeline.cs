@@ -138,6 +138,34 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
     }
 
     /// <summary>
+    /// Groups and names the faces again from the analysis data kept from <paramref name="previous"/>, without reading
+    /// the video, so that a newer version's improvements reach it. Returns null if no usable data was kept: none, from
+    /// another file, from older models, or not covering the title.
+    /// </summary>
+    public async Task<XRayDocument?> ReconcludeAsync(XRayDocument previous, AnalysisRequest request, CancellationToken cancellationToken)
+    {
+        if (request.ProgressPath is null || !File.Exists(request.ProgressPath))
+        {
+            return null;
+        }
+
+        var started = Stopwatch.GetTimestamp();
+        var media = MediaFingerprint.Of(request.MediaPath);
+        using var log = WatchLog.Open(request.ProgressPath, media);
+        if (!WatchLog.Covers(log.Frames, previous.Duration))
+        {
+            return null;
+        }
+
+        var references = await EmbedCastAsync(request.Cast, cancellationToken).ConfigureAwait(false);
+        var video = await VideoInfo.ProbeAsync(ffmpeg, request.MediaPath, cancellationToken).ConfigureAwait(false);
+        var (width, height) = video.FitWidth(FrameWidth);
+        var document = await ConcludeAsync(request, media, video.Duration, log.Frames, references, width, height, cancellationToken).ConfigureAwait(false);
+        logger.LogInformation("{Path}: improved from kept analysis data in {Seconds:F1} s", request.MediaPath, Stopwatch.GetElapsedTime(started).TotalSeconds);
+        return document;
+    }
+
+    /// <summary>
     /// Adds voices (beta) to a full result, learned from its faces, so apply fixes first. Uses the audio recorded
     /// while <see cref="AnalyzeAsync"/> read the video when it covers the title, else reads the audio now. Returns the
     /// document unchanged if voices are off, the request names no audio track, or listening fails.
@@ -329,6 +357,7 @@ public sealed class XRayPipeline(IFaceAnalyzer analyzer, FfmpegOptions ffmpeg, I
         return new XRayDocument
         {
             GeneratedAt = DateTimeOffset.UtcNow,
+            Level = Improvements.Current,
             Duration = duration,
             Media = media,
             People = PeopleOf(request.Cast),

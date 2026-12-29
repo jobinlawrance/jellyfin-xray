@@ -21,6 +21,21 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public bool UseVoices { get; set; }
 
+    /// <summary>
+    /// Keep what was seen in each title (faces and scenes, about 15 MB a film) after its analysis, so a newer version's
+    /// improvements reach it without reading the video again.
+    /// </summary>
+    public bool KeepAnalysisData { get; set; } = true;
+
+    /// <summary>
+    /// Read the list of improvements published with the latest release, to say what updating X-Ray would bring.
+    /// Downloads one small file a day from GitHub, sending nothing.
+    /// </summary>
+    public bool CheckForImprovements { get; set; } = true;
+
+    /// <summary>The admin agreed to read the video of analysed titles again for improvements up to this level.</summary>
+    public int ApprovedLevel { get; set; }
+
     /// <summary>The admin's TMDB key, for more portraits. Empty to use the TMDb plugin's, if it has one.</summary>
     public string TmdbKey { get; set; } = string.Empty;
 

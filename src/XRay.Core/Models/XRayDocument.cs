@@ -23,6 +23,12 @@ public sealed record XRayDocument
 
     public required DateTimeOffset GeneratedAt { get; init; }
 
+    /// <summary>
+    /// The <see cref="Improvements"/> the faces reflect: <see cref="Improvements.Current"/> when they were found or
+    /// last improved, 0 for results made before levels (version 0.1.21).
+    /// </summary>
+    public int Level { get; init; }
+
     public required double Duration { get; init; }
 
     /// <summary>Identifies the exact file analysed, so a replacement is noticed.</summary>
@@ -107,7 +113,8 @@ public sealed record XRaySummary(
     MediaFingerprint Media,
     IReadOnlyList<XRaySummary.Person> People,
     IReadOnlyList<XRaySummary.Face>? Clusters = null,
-    XRaySummary.Heard? Voices = null)
+    XRaySummary.Heard? Voices = null,
+    int Level = 0)
 {
     /// <summary>How many different people viewers see named, as the overlay lists them.</summary>
     public int NamedPeople(double minConfidence) => (Clusters ?? [])
@@ -122,7 +129,7 @@ public sealed record XRaySummary(
     public sealed record Face(int? PersonId, double Confidence);
 
     /// <summary>The part of <see cref="XRayVoices"/> that says voices were listened to, and how it went.</summary>
-    public sealed record Heard(double Speech, double NamedSpeech, IReadOnlyList<Voice> People);
+    public sealed record Heard(double Speech, double NamedSpeech, IReadOnlyList<Voice> People, int Level = 0);
 
     public sealed record Voice(int PersonId);
 }
@@ -135,6 +142,7 @@ public sealed record XRaySummary(
 /// <param name="Segments">Stretches of speech, each by one voice; <c>PersonId</c> is null where nobody was recognised.</param>
 /// <param name="People">Each recognised voice: whose it is and what it sounds like.</param>
 /// <param name="Faces">Faces nobody recognised, named because one person's voice is heard whenever they are seen.</param>
+/// <param name="Level">The <see cref="Improvements"/> level the voices were learned at; 0 before version 0.1.21.</param>
 public sealed record XRayVoices(
     int AudioTrack,
     string? Language,
@@ -142,7 +150,8 @@ public sealed record XRayVoices(
     double NamedSpeech,
     IReadOnlyList<XRayVoiceSegment> Segments,
     IReadOnlyList<XRayVoice> People,
-    IReadOnlyList<XRayFaceByVoice> Faces);
+    IReadOnlyList<XRayFaceByVoice> Faces,
+    int Level = 0);
 
 /// <param name="Similarity">How alike the voice is to the person's learned one, from 0 to 1.</param>
 public sealed record XRayVoiceSegment(double Start, double End, int? PersonId, double Similarity);

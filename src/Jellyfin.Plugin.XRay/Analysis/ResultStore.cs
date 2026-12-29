@@ -48,13 +48,41 @@ public class ResultStore(IApplicationPaths paths, ILogger<ResultStore> logger)
             await WriteAsync(fallback, document, cancellationToken).ConfigureAwait(false);
         }
 
-        if (!document.Preview && File.Exists(ProgressPath(item)))
+        if (!document.Preview && !Plugin.Settings.KeepAnalysisData && File.Exists(ProgressPath(item)))
         {
             File.Delete(ProgressPath(item));
         }
     }
 
-    /// <summary>Deletes progress on titles that no longer need analysing.</summary>
+    /// <summary>Whether what was seen in the title was kept, so improvements can reach it without the video.</summary>
+    public bool HasKeptData(BaseItem item) => File.Exists(ProgressPath(item));
+
+    /// <summary>
+    /// Deletes analysis data kept from before the title's result was made, which no longer matches it: a fresh
+    /// analysis must not just reuse it. Data written later belongs to an analysis under way and stays.
+    /// </summary>
+    public void DeleteDataOlderThan(BaseItem item, DateTimeOffset generatedAt)
+    {
+        var path = ProgressPath(item);
+        if (File.Exists(path) && File.GetLastWriteTimeUtc(path) <= generatedAt.UtcDateTime)
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>How many titles have analysis data kept, and how much space it takes.</summary>
+    public (int Titles, long Bytes) KeptData()
+    {
+        if (!Directory.Exists(ProgressFolder))
+        {
+            return (0, 0);
+        }
+
+        var files = new DirectoryInfo(ProgressFolder).GetFiles("*.bin");
+        return (files.Length, files.Sum(f => f.Length));
+    }
+
+    /// <summary>Deletes progress, and kept analysis data, of every title but these.</summary>
     public void DeleteProgressExcept(IEnumerable<BaseItem> items)
     {
         if (!Directory.Exists(ProgressFolder))

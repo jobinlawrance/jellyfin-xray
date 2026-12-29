@@ -86,7 +86,8 @@ public sealed class VoiceMatcher
             Math.Round(segments.Where(s => s.PersonId is not null).Sum(s => s.End - s.Start), 1),
             segments,
             voices.Select(v => new XRayVoice(v.PersonId, v.Seeds, FaceSignature.Of(v.Embedding))).ToList(),
-            FacesByVoice(faces, segments, people));
+            FacesByVoice(faces, segments, people),
+            Improvements.Current);
     }
 
     /// <summary>Seconds that two sorted lists of separate ranges have in common.</summary>

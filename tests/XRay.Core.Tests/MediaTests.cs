@@ -44,6 +44,36 @@ public class MediaTests
     }
 
     [Fact]
+    public async Task Pipeline_ImprovesFromKeptDataWithoutLookingAtTheVideo()
+    {
+        using var video = await TestVideo.CreateAsync(10, 24);
+        var progress = video.Path + ".progress";
+        try
+        {
+            var request = new AnalysisRequest(video.Path, [], [], progress);
+            var first = await new XRayPipeline(new CountingAnalyzer(), new FfmpegOptions(), NullLogger.Instance).AnalyzeAsync(request, null, default);
+
+            var looking = new CountingAnalyzer();
+            var improved = await new XRayPipeline(looking, new FfmpegOptions(), NullLogger.Instance).ReconcludeAsync(first with { Level = 0 }, request, default);
+
+            Assert.NotNull(improved);
+            Assert.Equal(0, looking.Frames);
+            Assert.Equal(Improvements.Current, improved.Level);
+            Assert.Equal(first.Clusters.Single().Appearances, improved.Clusters.Single().Appearances);
+            Assert.Equal(first.Scenes, improved.Scenes);
+
+            // Not from another file, and not without data.
+            File.SetLastWriteTimeUtc(video.Path, DateTime.UnixEpoch);
+            Assert.Null(await new XRayPipeline(looking, new FfmpegOptions(), NullLogger.Instance).ReconcludeAsync(first, request, default));
+            Assert.Null(await new XRayPipeline(looking, new FfmpegOptions(), NullLogger.Instance).ReconcludeAsync(first, request with { ProgressPath = null }, default));
+        }
+        finally
+        {
+            File.Delete(progress);
+        }
+    }
+
+    [Fact]
     public async Task Pipeline_CarriesOnWhereItStopped()
     {
         using var video = await TestVideo.CreateAsync(10, 24);
