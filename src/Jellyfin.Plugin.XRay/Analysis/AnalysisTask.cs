@@ -38,6 +38,8 @@ public class AnalysisTask(
     private const double PreviewCost = 0.15;
     private const double RenameCost = 0.05;
     private const double ListenCost = 0.1;
+    private const double ImproveCost = 0.05;
+    private const double RedetectCost = 0.7;
 
     public string Name => "Analyse titles for X-Ray";
 
@@ -72,6 +74,9 @@ public class AnalysisTask(
         var grown = new List<Video>();
         var listens = new List<Video>();
         var previews = new List<(Video Item, ThumbnailSheets Thumbnails)>();
+        var analysed = new List<Video>();
+        var improves = new List<(Video Item, TitleUpdate Update)>();
+        var reanalyses = new List<(Video Item, DateTimeOffset GeneratedAt)>();
         var rules = settings.Rules();
         var leftOut = new Dictionary<string, int>();
         foreach (var item in queue.Titles(settings.LibraryIds))
@@ -86,11 +91,32 @@ public class AnalysisTask(
             var result = await store.SummarizeAsync(item, cancellationToken).ConfigureAwait(false);
             if (result is { Preview: false })
             {
+                analysed.Add(item);
+
+                // Every improvement since the title was analysed, applied in one pass.
+                var update = ImprovementPlanner.Plan(
+                    Improvements.All,
+                    result.Level,
+                    result.Voices?.Level,
+                    result.CanRename,
+                    store.HasKeptData(item),
+                    store.HasKeptFrames(item),
+                    settings.ApprovedLevel,
+                    settings.UseVoices);
+                if (update.Faces == FaceUpdate.Reanalyse)
+                {
+                    reanalyses.Add((item, result.GeneratedAt));
+                }
+                else if (update.IsAutomatic)
+                {
+                    improves.Add((item, update));
+                }
+
                 if (castFinder.HasOthersThan(item, result.People.Select(p => p.Name)))
                 {
                     grown.Add(item);
                 }
-                else if (settings.UseVoices && result.Voices is null)
+                else if (settings.UseVoices && result.Voices is null && !update.IsAutomatic)
                 {
                     listens.Add(item);
                 }
@@ -105,8 +131,22 @@ public class AnalysisTask(
             }
         }
 
-        store.DeleteProgressExcept(titles.Concat(listens).Concat(grown));
+        // Agreed by the admin: after titles never analysed. Data kept from the earlier analysis must not be reused.
+        foreach (var (item, generatedAt) in reanalyses)
+        {
+            store.DeleteDataOlderThan(item, generatedAt);
+            titles.Add(item);
+        }
+
+        store.DeleteProgressExcept(titles.Concat(listens).Concat(grown).Concat(improves.Select(i => i.Item)), analysed, settings.KeepAnalysisData, settings.KeepFrames);
         logger.LogInformation("{Count} titles to analyse, {Previews} of them with trickplay images for a quick result first", titles.Count, previews.Count);
+        if (improves.Count > 0 || reanalyses.Count > 0)
+        {
+            logger.LogInformation(
+                "{Improves} analysed titles get this version's improvements without reading the video, {Reanalyses} by analysing them again",
+                improves.Count,
+                reanalyses.Count);
+        }
         foreach (var (rule, count) in leftOut)
         {
             logger.LogInformation("{Count} titles left out by the rule for {Rule}", count, rule);
@@ -120,7 +160,7 @@ public class AnalysisTask(
             listens.AddRange(renames);
         }
 
-        if (titles.Count == 0 && renames.Count == 0 && listens.Count == 0)
+        if (titles.Count == 0 && renames.Count == 0 && listens.Count == 0 && improves.Count == 0)
         {
             return;
         }
@@ -134,7 +174,10 @@ public class AnalysisTask(
         var pipeline = new XRayPipeline(analyzer, ffmpeg, logger, throttle) { Voices = voices };
 
         // Seconds each, and they improve titles that people may already be watching, so these go first.
-        var work = (renames.Count * RenameCost) + (previews.Count * PreviewCost) + titles.Count + (voices is null ? 0 : listens.Count * ListenCost);
+        // Looking at kept frames again costs about what recognising faces in them did the first time, without decoding.
+        var improveWork = improves.Sum(i => i.Update.Faces == FaceUpdate.Redetect ? RedetectCost : ImproveCost);
+        var work = (renames.Count * RenameCost) + improveWork + (previews.Count * PreviewCost) + titles.Count
+            + (voices is null ? 0 : (listens.Count + improves.Count) * ListenCost);
         var renameShare = renames.Count * RenameCost / work;
         await RunPassAsync(
             AnalysisStage.UpdatingNames,
@@ -142,6 +185,15 @@ public class AnalysisTask(
             (i, _) => RenameAsync(renames[i], pipeline, portraits, cancellationToken),
             analyzer,
             value => progress.Report(100 * renameShare * value)).ConfigureAwait(false);
+
+        var improveShare = (improveWork + (voices is null ? 0 : improves.Count * ListenCost)) / work;
+        await RunPassAsync(
+            AnalysisStage.Improving,
+            improves.Select(i => i.Item).ToList(),
+            (i, report) => ImproveAsync(improves[i].Item, improves[i].Update, pipeline, portraits, report, cancellationToken),
+            analyzer,
+            value => progress.Report(100 * (renameShare + (improveShare * value)))).ConfigureAwait(false);
+        renameShare += improveShare;
 
         // Everything gets a quick result before anything gets a full one, so X-Ray appears early.
         var previewShare = previews.Count * PreviewCost / work;
@@ -226,7 +278,8 @@ public class AnalysisTask(
                 skip,
                 store.ProgressPath(item),
                 portraits is null ? null : (member, token) => FindMoreAsync(portraits, member, token),
-                listener is null ? null : await AudioOfAsync(item, cancellationToken).ConfigureAwait(false));
+                listener is null ? null : await AudioOfAsync(item, cancellationToken).ConfigureAwait(false),
+                Plugin.Settings.KeepFrames);
             var document = await analyze(request).ConfigureAwait(false);
             if (document.Preview)
             {
@@ -249,6 +302,91 @@ public class AnalysisTask(
         {
             // One bad file must not stop the rest of the library.
             logger.LogError(ex, "Could not analyse {Path}", item.Path);
+            return TitleOutcome.Failed;
+        }
+    }
+
+    /// <summary>Brings a newer version's improvements to an analysed title without reading its video.</summary>
+    private async Task<TitleOutcome> ImproveAsync(
+        Video item,
+        TitleUpdate update,
+        XRayPipeline pipeline,
+        TmdbPortraits? portraits,
+        IProgress<double> progress,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await store.LoadAsync(item, cancellationToken).ConfigureAwait(false) is not { Preview: false } document)
+            {
+                return TitleOutcome.Skipped;
+            }
+
+            var listen = pipeline.Voices is not null;
+            var request = new AnalysisRequest(
+                item.Path,
+                await castFinder.FindAsync(item).ConfigureAwait(false),
+                await skipFinder.FindAsync(item).ConfigureAwait(false),
+                store.ProgressPath(item),
+                portraits is null ? null : (member, token) => FindMoreAsync(portraits, member, token),
+                listen ? await AudioOfAsync(item, cancellationToken).ConfigureAwait(false) : null);
+            if (update.Faces == FaceUpdate.Rename && XRayPipeline.CanRename(document))
+            {
+                var renamed = await pipeline.RenameAsync(document, request, cancellationToken).ConfigureAwait(false) ?? document;
+                if (!await corrections.SaveRenamedAsync(item, CorrectionService.VersionOf(document), renamed with { Level = Improvements.Current }, cancellationToken)
+                    .ConfigureAwait(false))
+                {
+                    return TitleOutcome.Skipped;
+                }
+            }
+            else if (update.Faces == FaceUpdate.Redetect)
+            {
+                if (await pipeline.RedetectAsync(document, request, progress, cancellationToken).ConfigureAwait(false) is not { } improved)
+                {
+                    // Dropped, so the next plan doesn't try them again but waits for the video to be read.
+                    logger.LogInformation("{Name}: its kept frames can't be used, so it waits to be analysed again", item.Name);
+                    store.DeleteKeptFrames(item);
+                    return TitleOutcome.Skipped;
+                }
+
+                await corrections.SaveNewAsync(item, improved, cancellationToken).ConfigureAwait(false);
+            }
+            else if (update.Faces is FaceUpdate.Rename or FaceUpdate.Reconclude)
+            {
+                if (await pipeline.ReconcludeAsync(document, request, cancellationToken).ConfigureAwait(false) is not { } improved)
+                {
+                    // Gone since the run began, from another file or not covering the title: dropped, so the next plan
+                    // doesn't try it again but looks at kept frames, or waits for the video to be read.
+                    logger.LogInformation("{Name}: its kept analysis data can't be used, so it waits to be analysed again", item.Name);
+                    store.DeleteKeptData(item);
+                    return TitleOutcome.Skipped;
+                }
+
+                await corrections.SaveNewAsync(item, improved, cancellationToken).ConfigureAwait(false);
+            }
+
+            // Voices are learned from the saved faces, with kept fixes applied.
+            if (listen && (update.Relisten || update.Faces != FaceUpdate.None || document.Voices is null)
+                && await store.LoadAsync(item, cancellationToken).ConfigureAwait(false) is { Preview: false } saved)
+            {
+                var heard = await pipeline.AddVoicesAsync(saved with { Voices = null }, request, cancellationToken).ConfigureAwait(false);
+                if (!await SaveVoicesAsync(item, saved, heard, cancellationToken).ConfigureAwait(false) && !FacesChanged(update))
+                {
+                    // Only voices were to change, and they didn't: it is tried again at the next run.
+                    return TitleOutcome.Failed;
+                }
+            }
+            else if (update.Relisten && !listen && !FacesChanged(update))
+            {
+                // Voices were to be learned again, but the voice models couldn't be had.
+                return TitleOutcome.Failed;
+            }
+
+            return TitleOutcome.Finished;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Could not improve {Path}", item.Path);
             return TitleOutcome.Failed;
         }
     }
@@ -278,6 +416,8 @@ public class AnalysisTask(
             return TitleOutcome.Failed;
         }
     }
+
+    private static bool FacesChanged(TitleUpdate update) => update.Faces is not (FaceUpdate.None or FaceUpdate.AwaitingApproval);
 
     private async Task<bool> SaveVoicesAsync(Video item, XRayDocument learnedFrom, XRayDocument heard, CancellationToken cancellationToken)
     {

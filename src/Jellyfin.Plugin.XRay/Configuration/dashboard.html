@@ -89,6 +89,12 @@
           <p id="XRayCastLimitText"></p>
           <p><a href="#/configurationpage?name=TMDb">Open the TMDb settings</a></p>
         </div>
+        <div class="xray-card" id="XRayImprovements" hidden>
+          <h2>Improvements for titles already analysed</h2>
+          <div id="XRayImprovementList"></div>
+          <p id="XRayApproveText" hidden></p>
+          <button is="emby-button" type="button" id="XRayApprove" class="raised emby-button" hidden><span>Analyse them again</span></button>
+        </div>
         <div class="xray-card" id="XRayReadOnly" hidden>
           <h2>Some media folders are read-only</h2>
           <p id="XRayReadOnlyText"></p>
@@ -178,6 +184,21 @@
                 <option value="SlowDown">Slow analysis down</option>
               </select>
               <div class="fieldDescription">Pausing keeps the server's full power for playback and transcoding, and carries on where it stopped once nothing is playing. Slowing down runs at about a quarter of full speed, so the library is done sooner. Paused playback doesn't count as watching.</div>
+            </div>
+          </div>
+          <div class="xray-card">
+            <h2>Updates</h2>
+            <div class="checkboxContainer checkboxContainer-withDescription">
+              <label><input is="emby-checkbox" type="checkbox" id="XRayKeepData" /><span>Keep analysis data</span></label>
+              <div class="fieldDescription checkboxFieldDescription">Keeps what X-Ray found in each title (faces and scenes, about 15 MB a film) after analysing it, so improvements to how faces are grouped and named reach your titles in seconds. <span id="XRayKeptSize"></span></div>
+            </div>
+            <div class="checkboxContainer checkboxContainer-withDescription">
+              <label><input is="emby-checkbox" type="checkbox" id="XRayKeepFrames" /><span>Keep frames</span></label>
+              <div class="fieldDescription checkboxFieldDescription">Keeps the frames X-Ray looked at in each title (about 75-150 MB a film), so newer models reach your titles without reading the video again. They stay in Jellyfin's data folder and are never shown to anyone. <span id="XRayKeptFrameSize"></span></div>
+            </div>
+            <div class="checkboxContainer checkboxContainer-withDescription">
+              <label><input is="emby-checkbox" type="checkbox" id="XRayCheckImprovements" /><span>Show what newer versions improve</span></label>
+              <div class="fieldDescription checkboxFieldDescription">Once a day, downloads the list of improvements published with the latest release from GitHub, where Jellyfin already looks for updates. Nothing is sent.</div>
             </div>
           </div>
           <div class="xray-card">
@@ -280,7 +301,9 @@
 
       // Overview
 
-      function megabytes(bytes) { return Math.round(bytes / 1e6) + ' MB'; }
+      function megabytes(bytes) {
+        return bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : Math.round(bytes / 1e6) + ' MB';
+      }
 
       function time(seconds) {
         seconds = Math.max(0, Math.round(seconds));
@@ -298,13 +321,14 @@
           case 'LoadingModels': return ['Getting face recognition ready', '', null];
           default:
             if (!run.Title) return ['Moving to the next title', '', null];
-            if (run.Stage === 'UpdatingNames') return ['Updating names in ' + run.Title, 'Its cast has grown since it was analysed.', null];
-            if (run.Stage === 'ListeningForVoices') return ['Listening for voices in ' + run.Title, 'Its faces were done before voices were turned on, or its names have changed.', null];
             if (run.WaitingForPlayback) {
               return ['Paused while someone is watching',
                 Math.floor(run.TitleProgress * 100) + '% through ' + run.Title + '. Carries on by itself when playback stops; you can change this under Settings.',
                 run.TitleProgress];
             }
+            if (run.Stage === 'UpdatingNames') return ['Updating names in ' + run.Title, 'Its cast has grown since it was analysed.', null];
+            if (run.Stage === 'Improving') return ['Improving ' + run.Title, 'Bringing this version\'s improvements to it, without reading the video.', null];
+            if (run.Stage === 'ListeningForVoices') return ['Listening for voices in ' + run.Title, 'Its faces were done before voices were turned on, or its names have changed.', null];
             return [(run.Stage === 'Previewing' ? 'Quick look at ' : 'Analysing ') + run.Title,
               Math.floor(run.TitleProgress * 100) + '% on the ' + (run.UsesGpu ? 'GPU' : 'CPU') + ', running for ' +
               time((Date.now() - Date.parse(run.TitleStartedUtc)) / 1000) + '.',
@@ -333,6 +357,7 @@
         var step = run.Stage === 'Previewing' ? 'Step 1 of 2, rough results from the preview images Jellyfin already has'
           : run.Stage === 'RecognisingFaces' ? 'Step 2 of 2, recognising faces in the video'
           : run.Stage === 'UpdatingNames' ? 'Updating names where the cast has grown'
+          : run.Stage === 'Improving' ? 'Improving titles analysed by earlier versions'
           : run.Stage === 'ListeningForVoices' ? 'Listening for voices (beta) in titles already analysed' : '';
         return step && run.Total && step + ': ' + (run.Finished + run.Skipped + run.Failed) + ' of ' + run.Total + ' titles done.';
       }
@@ -584,6 +609,9 @@
           find('XRayUseGpu').checked = config.UseGpu;
           find('XRayWhileWatching').value = config.WhileWatching || 'Pause';
           find('XRayUseVoices').checked = !!config.UseVoices;
+          find('XRayKeepData').checked = config.KeepAnalysisData !== false;
+          find('XRayKeepFrames').checked = config.KeepFrames !== false;
+          find('XRayCheckImprovements').checked = config.CheckForImprovements !== false;
           find('XRayTmdbKey').value = config.TmdbKey || '';
           rules = [];
           Object.keys(ruleFields).forEach(function (mode) {
@@ -734,6 +762,9 @@
           config.UseGpu = find('XRayUseGpu').checked;
           config.WhileWatching = find('XRayWhileWatching').value;
           config.TmdbKey = find('XRayTmdbKey').value.trim();
+          config.KeepAnalysisData = find('XRayKeepData').checked;
+          config.KeepFrames = find('XRayKeepFrames').checked;
+          config.CheckForImprovements = find('XRayCheckImprovements').checked;
           Object.keys(ruleFields).forEach(function (mode) {
             Object.keys(ruleFields[mode]).forEach(function (kind) {
               config[ruleFields[mode][kind]] = rules.filter(function (r) { return r.mode === mode && r.kind === kind; })
@@ -743,11 +774,81 @@
           return ApiClient.updatePluginConfiguration(pluginId, config);
         }).then(function (result) {
           titlesKey = '';
+          loadImprovements();
           Dashboard.processPluginConfigurationUpdateResult(result);
         }, function () {
           Dashboard.hideLoadingMsg();
           Dashboard.alert('The settings could not be saved.');
         });
+      });
+
+      // Improvements
+
+      var improvementLevel = 0;
+
+      function titlesText(count) {
+        return count + (count === 1 ? ' title' : ' titles');
+      }
+
+      function describeImprovement(list, text, automatic, waiting, queued, afterUpdate) {
+        var item = add(list, 'p', text + ' ');
+        var parts = [];
+        if (queued) parts.push(titlesText(queued) + ' being analysed again');
+        if (automatic) parts.push((afterUpdate ? 'after updating, ' : '') + titlesText(automatic) + (afterUpdate ? ' get it' : ' at the next run') + ', without reading the video');
+        if (waiting) parts.push(titlesText(waiting) + ' only if analysed again');
+        if (parts.length) add(item, 'span', parts.join('; ') + '.', 'xray-quiet');
+      }
+
+      // Only the latest of overlapping requests is shown.
+      var improvementsAsked = 0;
+
+      function loadImprovements() {
+        var asked = ++improvementsAsked;
+        return ApiClient.getJSON(ApiClient.getUrl('XRay/Improvements')).then(function (report) {
+          if (asked !== improvementsAsked) return;
+          improvementLevel = report.Level;
+          find('XRayKeptSize').textContent = report.KeptTitles
+            ? 'Kept for ' + titlesText(report.KeptTitles) + ', ' + megabytes(report.KeptBytes) + '.'
+            : '';
+          find('XRayKeptFrameSize').textContent = report.KeptFrameTitles
+            ? 'Kept for ' + titlesText(report.KeptFrameTitles) + ', ' + megabytes(report.KeptFrameBytes) + '.'
+            : '';
+          var list = find('XRayImprovementList');
+          list.replaceChildren();
+          var waiting = 0;
+          report.Installed.forEach(function (i) {
+            describeImprovement(list, i.Summary, i.Automatic, i.AwaitingApproval, i.Queued, false);
+            waiting = Math.max(waiting, i.AwaitingApproval);
+          });
+          if (report.Newer.length) {
+            add(list, 'h3', 'In newer versions of X-Ray');
+            report.Newer.forEach(function (i) {
+              describeImprovement(list, i.Since + ': ' + i.Summary, i.Automatic, i.AwaitingApproval, 0, true);
+            });
+            add(list, 'p', 'Update X-Ray under Dashboard → Plugins → Catalog.', 'xray-quiet');
+          }
+          find('XRayApproveText').hidden = find('XRayApprove').hidden = !waiting;
+          find('XRayApproveText').textContent = 'Analysing again reads each title\'s video, about as long as the first time. Titles keep their X-Ray, and their name fixes, until the new result is ready.' +
+            (find('XRayKeepFrames').checked ? '' : ' Turn on Keep frames in Settings, so that future improvements need this less.');
+          find('XRayImprovements').hidden = !report.Installed.length && !report.Newer.length;
+        }).catch(function () {
+          find('XRayImprovements').hidden = true;
+        });
+      }
+
+      find('XRayApprove').addEventListener('click', function () {
+        find('XRayApprove').disabled = true;
+        ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+          config.ApprovedLevel = improvementLevel;
+          return ApiClient.updatePluginConfiguration(pluginId, config);
+        }).then(function () {
+          return task && task.State === 'Idle' ? ApiClient.startScheduledTask(task.Id) : null;
+        }).catch(function () {
+          Dashboard.alert('The titles could not be queued for analysing again.');
+        }).then(function () {
+          find('XRayApprove').disabled = false;
+          return loadImprovements();
+        }).then(refresh);
       });
 
       // Keeping up to date
@@ -758,6 +859,8 @@
         if (titles && key === titlesKey) return null;
         return ApiClient.getJSON(ApiClient.getUrl('XRay/Titles')).then(function (found) {
           titles = found;
+          // A run that has ended may have improved titles, or kept more data.
+          if (titlesKey && task.State === 'Idle') loadImprovements();
           titlesKey = key;
           showVoiceSummary();
           // A finished title may have left fixes behind.
@@ -821,6 +924,7 @@
         titlesKey = '';
         refresh();
         checkCastLimit();
+        loadImprovements();
         loadSettings().then(function (ready) {
           // Nothing happens until a library is chosen, so start a new admin there.
           if (!ready) openTab(find('XRayTabSettings'));

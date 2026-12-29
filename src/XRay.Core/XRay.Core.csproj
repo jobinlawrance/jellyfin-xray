@@ -7,6 +7,10 @@
     <SkiaSharpVersion Condition="'$(TargetFramework)' == 'net10.0'">3.119.4</SkiaSharpVersion>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Also attached to each release, so older versions can say what updating would bring. -->
+    <EmbeddedResource Include="Models\improvements.json" LogicalName="XRay.Core.Models.improvements.json" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.10" />
     <PackageReference Include="SkiaSharp" Version="$(SkiaSharpVersion)" />

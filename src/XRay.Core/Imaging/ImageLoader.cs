@@ -50,6 +50,39 @@ public static class ImageLoader
         return ToFrame(target);
     }
 
+    /// <summary>Compresses a frame to WebP, for keeping.</summary>
+    internal static byte[] ToWebP(RgbFrame frame, int quality)
+    {
+        using var bitmap = new SKBitmap(new SKImageInfo(frame.Width, frame.Height, SKColorType.Rgba8888, SKAlphaType.Opaque));
+        var rgba = bitmap.GetPixelSpan();
+        var pixels = frame.Pixels;
+        for (var y = 0; y < frame.Height; y++)
+        {
+            var row = y * bitmap.RowBytes;
+            for (var x = 0; x < frame.Width; x++)
+            {
+                var from = ((y * frame.Width) + x) * 3;
+                var to = row + (x * 4);
+                rgba[to] = pixels[from];
+                rgba[to + 1] = pixels[from + 1];
+                rgba[to + 2] = pixels[from + 2];
+                rgba[to + 3] = 255;
+            }
+        }
+
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SKEncodedImageFormat.Webp, quality);
+        return data.ToArray();
+    }
+
+    /// <summary>Reads a frame kept by <see cref="ToWebP"/>.</summary>
+    internal static RgbFrame FromWebP(byte[] webp, double time)
+    {
+        using var decoded = SKBitmap.Decode(webp) ?? throw new InvalidDataException("A kept frame is damaged.");
+        using var bitmap = decoded.ColorType == SKColorType.Rgba8888 ? null : decoded.Copy(SKColorType.Rgba8888);
+        return ToFrame(bitmap ?? decoded) with { Time = time };
+    }
+
     private static RgbFrame ToFrame(SKBitmap bitmap)
     {
         var rgba = bitmap.GetPixelSpan();

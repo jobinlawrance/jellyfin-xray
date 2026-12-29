@@ -111,6 +111,24 @@ speaking, 67% of the speech it named in captioned lines was right; captions name
 screen or masked, so those are the hard cases. Animation still gets nothing: voices are learned from faces. Please tell us how it does on your titles
 in [#11](https://github.com/jobinlawrance/jellyfin-xray/issues/11).
 
+## Updates to X-Ray
+
+Newer versions of X-Ray recognise people better, and titles you have already analysed get that too, without you doing
+anything where possible:
+
+- X-Ray keeps what it found in each title (faces and scenes, about 15 MB a film) after analysing it. Improvements to
+  how faces are grouped and named then reach those titles at the next run, in seconds.
+- It also keeps the frames it looked at (about 75-150 MB a film), so new models reach those titles at the next run too,
+  without reading the video again. Frames stay in Jellyfin's data folder and are never shown to anyone.
+- Turn off **Keep analysis data** or **Keep frames** under **Settings → Updates** to save the space.
+- An improvement that needs the video read again waits for you: the **Overview** tab says what it brings and to how
+  many titles, and **Analyse them again** queues them. That happens for titles analysed without kept frames, or when a
+  newer version needs other frames than those kept. Titles keep their X-Ray, and their name fixes, until the new result
+  is ready.
+- If you skip versions, every improvement since a title was analysed is applied in one pass.
+- The **Overview** tab also shows what newer versions would improve. For that, X-Ray downloads the list published with
+  the latest release from GitHub once a day, sending nothing. Turn off **Show what newer versions improve** to stop it.
+
 ## Recognise more people
 
 X-Ray can only name people in Jellyfin's cast list, and Jellyfin keeps just the first 15 for each title. **Raising that

@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "improvements": [
+    {
+      "level": 1,
+      "since": "0.1.21",
+      "needs": "Voices",
+      "summary": "Voices are recognised more often and more accurately, and masks and costumes are named after their wearer's voice."
+    }
+  ]
+}

@@ -48,28 +48,98 @@ public class ResultStore(IApplicationPaths paths, ILogger<ResultStore> logger)
             await WriteAsync(fallback, document, cancellationToken).ConfigureAwait(false);
         }
 
-        if (!document.Preview && File.Exists(ProgressPath(item)))
+        if (!document.Preview && !Plugin.Settings.KeepAnalysisData && File.Exists(ProgressPath(item)))
         {
             File.Delete(ProgressPath(item));
         }
+
+        if (!document.Preview && !Plugin.Settings.KeepFrames && File.Exists(FramesPath(item)))
+        {
+            File.Delete(FramesPath(item));
+        }
     }
 
-    /// <summary>Deletes progress on titles that no longer need analysing.</summary>
-    public void DeleteProgressExcept(IEnumerable<BaseItem> items)
+    /// <summary>
+    /// Where a title's frames are kept: in the server's data folder, never beside the media, and never served to
+    /// anyone. They are only for X-Ray to look at again.
+    /// </summary>
+    public string FramesPath(BaseItem item) => XRayPipeline.FramesPathOf(ProgressPath(item))!;
+
+    /// <summary>Drops a title's kept analysis data, as when it can't be used.</summary>
+    public void DeleteKeptData(BaseItem item) => File.Delete(ProgressPath(item));
+
+    /// <summary>Drops a title's kept frames, as when they can't be used.</summary>
+    public void DeleteKeptFrames(BaseItem item) => File.Delete(FramesPath(item));
+
+    /// <summary>Whether the title's frames were kept, so newer models can look at them without the video.</summary>
+    public bool HasKeptFrames(BaseItem item) => File.Exists(FramesPath(item));
+
+    /// <summary>Whether what was seen in the title was kept, so improvements can reach it without the video.</summary>
+    public bool HasKeptData(BaseItem item) => File.Exists(ProgressPath(item));
+
+    /// <summary>
+    /// Deletes analysis data kept from before the title's result was made, which no longer matches it: a fresh
+    /// analysis must not just reuse it. Data written later belongs to an analysis under way and stays.
+    /// </summary>
+    public void DeleteDataOlderThan(BaseItem item, DateTimeOffset generatedAt)
+    {
+        var stale = new[] { ProgressPath(item), FramesPath(item) }
+            .Where(path => File.Exists(path) && File.GetLastWriteTimeUtc(path) <= generatedAt.UtcDateTime);
+        foreach (var path in stale)
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>How many titles have analysis data and frames kept, and how much space each takes.</summary>
+    public KeptSpace KeptData()
+    {
+        if (!Directory.Exists(ProgressFolder))
+        {
+            return new KeptSpace(0, 0, 0, 0);
+        }
+
+        var folder = new DirectoryInfo(ProgressFolder);
+        var logs = folder.GetFiles("*.bin");
+        var frames = folder.GetFiles("*.bin.frames");
+        return new KeptSpace(logs.Length, logs.Sum(f => f.Length), frames.Length, frames.Sum(f => f.Length));
+    }
+
+    /// <summary>
+    /// Deletes what is kept of every title but these: progress, analysis data, frames, audio. Analysed titles keep
+    /// their analysis data and frames as the settings say.
+    /// </summary>
+    /// <param name="working">Titles being analysed or listened to, which keep everything.</param>
+    /// <param name="analysed">Titles with a full result.</param>
+    public void DeleteProgressExcept(IEnumerable<BaseItem> working, IEnumerable<BaseItem> analysed, bool keepData, bool keepFrames)
     {
         if (!Directory.Exists(ProgressFolder))
         {
             return;
         }
 
-        var kept = items.Select(ProgressPath).ToList();
-        foreach (var path in Directory.GetFiles(ProgressFolder, "*.bin").Except(kept))
+        var busy = working.Select(ProgressPath).ToHashSet();
+        var done = analysed.Select(ProgressPath).ToHashSet();
+        var keptLogs = busy.Concat(keepData ? done : []).ToHashSet();
+        var keptFrames = busy.Concat(keepFrames ? done : []).Select(p => XRayPipeline.FramesPathOf(p)!).ToHashSet();
+        foreach (var path in Directory.GetFiles(ProgressFolder, "*.bin").Where(p => !keptLogs.Contains(p)))
+        {
+            File.Delete(path);
+        }
+
+        foreach (var path in Directory.GetFiles(ProgressFolder, "*.bin.frames").Where(p => !keptFrames.Contains(p)))
+        {
+            File.Delete(path);
+        }
+
+        // Looking at kept frames again, for titles no longer waiting for it.
+        foreach (var path in Directory.GetFiles(ProgressFolder, "*.bin.redo").Where(p => !busy.Contains(p[..^".redo".Length])))
         {
             File.Delete(path);
         }
 
         // Audio recorded for voices.
-        foreach (var path in Directory.GetDirectories(ProgressFolder, "*.bin.audio").Except(kept.Select(p => XRayPipeline.AudioFolderOf(p)!)))
+        foreach (var path in Directory.GetDirectories(ProgressFolder, "*.bin.audio").Where(p => !busy.Contains(p[..^".audio".Length])))
         {
             Directory.Delete(path, recursive: true);
         }
@@ -147,3 +217,6 @@ public class ResultStore(IApplicationPaths paths, ILogger<ResultStore> logger)
 
     private string FallbackPath(BaseItem item) => Path.Combine(paths.DataPath, "xray", "results", $"{item.Id:N}.json");
 }
+
+/// <summary>What is kept of analysed titles, and the space it takes.</summary>
+public sealed record KeptSpace(int DataTitles, long DataBytes, int FrameTitles, long FrameBytes);

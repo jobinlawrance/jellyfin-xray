@@ -102,6 +102,16 @@ public class XRayController(ILibraryManager libraryManager, ISessionManager sess
         => Ok(await overview.GetAsync(cancellationToken).ConfigureAwait(false));
 
     /// <summary>
+    /// What improvements this version and newer ones bring to titles analysed earlier, and how many titles each would
+    /// reach without or only with reading their video again. Admins only.
+    /// </summary>
+    [HttpGet("Improvements")]
+    [Authorize(Policy = Policies.RequiresElevation)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult<ImprovementsReport>> GetImprovements(CancellationToken cancellationToken)
+        => Ok(await overview.GetImprovementsAsync(cancellationToken).ConfigureAwait(false));
+
+    /// <summary>
     /// A report for bug reports, in Markdown: versions, system, settings, progress and X-Ray's recent warnings and errors,
     /// with titles, names and paths hidden. Admins only.
     /// </summary>

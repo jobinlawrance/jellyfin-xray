@@ -44,6 +44,67 @@ public class MediaTests
     }
 
     [Fact]
+    public async Task Pipeline_ImprovesFromKeptDataWithoutLookingAtTheVideo()
+    {
+        using var video = await TestVideo.CreateAsync(10, 24);
+        var progress = video.Path + ".progress";
+        try
+        {
+            var request = new AnalysisRequest(video.Path, [], [], progress);
+            var first = await new XRayPipeline(new CountingAnalyzer(), new FfmpegOptions(), NullLogger.Instance).AnalyzeAsync(request, null, default);
+
+            var looking = new CountingAnalyzer();
+            var improved = await new XRayPipeline(looking, new FfmpegOptions(), NullLogger.Instance).ReconcludeAsync(first with { Level = 0 }, request, default);
+
+            Assert.NotNull(improved);
+            Assert.Equal(0, looking.Frames);
+            Assert.Equal(Improvements.Current, improved.Level);
+            Assert.Equal(first.Clusters.Single().Appearances, improved.Clusters.Single().Appearances);
+            Assert.Equal(first.Scenes, improved.Scenes);
+
+            // Not from another file, and not without data.
+            File.SetLastWriteTimeUtc(video.Path, DateTime.UnixEpoch);
+            Assert.Null(await new XRayPipeline(looking, new FfmpegOptions(), NullLogger.Instance).ReconcludeAsync(first, request, default));
+            Assert.Null(await new XRayPipeline(looking, new FfmpegOptions(), NullLogger.Instance).ReconcludeAsync(first, request with { ProgressPath = null }, default));
+        }
+        finally
+        {
+            File.Delete(progress);
+        }
+    }
+
+    [Fact]
+    public async Task Pipeline_LooksAgainAtKeptFramesWithoutTheVideo()
+    {
+        using var video = await TestVideo.CreateAsync(10, 24);
+        var progress = video.Path + ".progress";
+        try
+        {
+            var request = new AnalysisRequest(video.Path, [], [], progress, KeepFrames: true);
+            var first = await new XRayPipeline(new CountingAnalyzer(), new FfmpegOptions(), NullLogger.Instance).AnalyzeAsync(request, null, default);
+
+            // No ffmpeg at all: the frames come from what was kept.
+            var looking = new CountingAnalyzer();
+            var noFfmpeg = new FfmpegOptions { FfmpegPath = "/nonexistent/ffmpeg", FfprobePath = "/nonexistent/ffprobe" };
+            var again = await new XRayPipeline(looking, noFfmpeg, NullLogger.Instance).RedetectAsync(first with { Level = 0 }, request, null, default);
+
+            Assert.NotNull(again);
+            Assert.Equal(10, looking.Frames);
+            Assert.Equal(Improvements.Current, again.Level);
+            Assert.Equal(first.Clusters.Single().Appearances, again.Clusters.Single().Appearances);
+            Assert.Equal(first.Scenes, again.Scenes);
+
+            // Without kept frames there is nothing to look at.
+            Assert.Null(await new XRayPipeline(looking, noFfmpeg, NullLogger.Instance).RedetectAsync(first, request with { ProgressPath = video.Path + ".other" }, null, default));
+        }
+        finally
+        {
+            File.Delete(progress);
+            File.Delete(progress + ".frames");
+        }
+    }
+
+    [Fact]
     public async Task Pipeline_CarriesOnWhereItStopped()
     {
         using var video = await TestVideo.CreateAsync(10, 24);
@@ -69,6 +130,13 @@ public class MediaTests
             Assert.Equal(7, resumed.Frames);
             Assert.Equal(whole.Clusters.Single().Appearances, document.Clusters.Single().Appearances);
             Assert.Equal(whole.Scenes, document.Scenes);
+
+            // Keeping frames turned on while carrying on would keep only the rest, so none are kept.
+            File.Delete(progress);
+            await Assert.ThrowsAsync<OperationCanceledException>(
+                () => new XRayPipeline(new CountingAnalyzer { StopAfter = 4 }, new FfmpegOptions(), NullLogger.Instance).AnalyzeAsync(request, null, default));
+            await new XRayPipeline(new CountingAnalyzer(), new FfmpegOptions(), NullLogger.Instance).AnalyzeAsync(request with { KeepFrames = true }, null, default);
+            Assert.False(File.Exists(XRayPipeline.FramesPathOf(progress)));
 
             // A different file must not inherit anything.
             File.SetLastWriteTimeUtc(video.Path, DateTime.UnixEpoch);

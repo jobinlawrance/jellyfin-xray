@@ -13,6 +13,9 @@ public enum AnalysisStage
     /// <summary>Naming faces found earlier again, in titles whose cast has grown.</summary>
     UpdatingNames,
 
+    /// <summary>Bringing improvements in this version to titles analysed by earlier ones, without reading the video.</summary>
+    Improving,
+
     /// <summary>Making rough results from trickplay images.</summary>
     Previewing,
     RecognisingFaces,
