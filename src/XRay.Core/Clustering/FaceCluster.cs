@@ -46,7 +46,7 @@ public sealed class FaceCluster
 
     public double ScreenTime { get; }
 
-    /// <summary>True if both were seen in one frame, so they cannot be the same person.</summary>
+    /// <summary>True if both were seen in one frame, so they are almost certainly different people.</summary>
     public bool SharesFrameWith(FaceCluster other)
     {
         // Both lists are in order, so one walk through them is enough.
